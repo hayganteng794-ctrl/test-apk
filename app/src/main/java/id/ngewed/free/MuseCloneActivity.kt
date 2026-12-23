@@ -32,6 +32,8 @@ class MuseCloneActivity : ComponentActivity() {
 
     private val clones = mutableStateListOf<MuseClone>()
 
+    private var loadError: String = ""
+
     private val prefs by lazy {
         getSharedPreferences("muse_clones", Context.MODE_PRIVATE)
     }
@@ -45,10 +47,18 @@ class MuseCloneActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        NgewedSettings.initialize(this)
         loadClones()
 
         setContent {
-            MaterialTheme {
+            NgewedTheme {
+                val compact = NgewedIsCompact()
+
+                val horizontalPadding = if (compact) 10.dp else 14.dp
+                val verticalPadding = if (compact) 6.dp else 10.dp
+                val itemSpacing = if (compact) 7.dp else 10.dp
+                val cardPadding = if (compact) 9.dp else 12.dp
+
                 var cloneName by rememberSaveable {
                     mutableStateOf("")
                 }
@@ -58,7 +68,7 @@ class MuseCloneActivity : ComponentActivity() {
                 }
 
                 var error by rememberSaveable {
-                    mutableStateOf("")
+                    mutableStateOf(loadError)
                 }
 
                 LazyColumn(
@@ -67,10 +77,10 @@ class MuseCloneActivity : ComponentActivity() {
                         .windowInsetsPadding(WindowInsets.safeDrawing)
                         .imePadding(),
                     contentPadding = PaddingValues(
-                        horizontal = 14.dp,
-                        vertical = 10.dp
+                        horizontal = horizontalPadding,
+                        vertical = verticalPadding
                     ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(itemSpacing)
                 ) {
 
                     item {
@@ -91,14 +101,20 @@ class MuseCloneActivity : ComponentActivity() {
                     }
 
                     item {
+                        NgewedSettingsPanel()
+                    }
+
+                    item {
                         Card(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    .padding(cardPadding),
+                                verticalArrangement = Arrangement.spacedBy(
+                                    if (compact) 6.dp else 8.dp
+                                )
                             ) {
                                 Text(
                                     text = "Tambah Clone",
@@ -109,6 +125,7 @@ class MuseCloneActivity : ComponentActivity() {
                                     value = cloneName,
                                     onValueChange = {
                                         cloneName = it.take(MAX_NAME_LENGTH)
+                                        error = ""
                                     },
                                     label = {
                                         Text("Nama clone")
@@ -124,6 +141,7 @@ class MuseCloneActivity : ComponentActivity() {
                                     value = cloneUrl,
                                     onValueChange = {
                                         cloneUrl = it.take(MAX_URL_LENGTH)
+                                        error = ""
                                     },
                                     label = {
                                         Text("URL Muse AI")
@@ -195,7 +213,7 @@ class MuseCloneActivity : ComponentActivity() {
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = 44.dp)
+                                        .heightIn(min = if (compact) 40.dp else 44.dp)
                                 ) {
                                     Text("Tambah Clone")
                                 }
@@ -238,7 +256,7 @@ class MuseCloneActivity : ComponentActivity() {
                             ) {
                                 Text(
                                     text = "Belum ada clone. Tambahkan profil pertama di atas.",
-                                    modifier = Modifier.padding(14.dp),
+                                    modifier = Modifier.padding(cardPadding),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodyMedium
                                 )
@@ -257,8 +275,10 @@ class MuseCloneActivity : ComponentActivity() {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                                    .padding(cardPadding),
+                                verticalArrangement = Arrangement.spacedBy(
+                                    if (compact) 5.dp else 7.dp
+                                )
                             ) {
                                 Text(
                                     text = clone.name,
@@ -286,7 +306,7 @@ class MuseCloneActivity : ComponentActivity() {
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = 42.dp)
+                                        .heightIn(min = if (compact) 38.dp else 42.dp)
                                 ) {
                                     Text("Buka Clone")
                                 }
@@ -302,6 +322,7 @@ class MuseCloneActivity : ComponentActivity() {
 
                                             try {
                                                 saveClones()
+                                                error = ""
                                             } catch (e: Exception) {
                                                 clones.add(index, removed)
                                                 error = "Gagal menghapus clone."
@@ -310,7 +331,7 @@ class MuseCloneActivity : ComponentActivity() {
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = 40.dp)
+                                        .heightIn(min = if (compact) 36.dp else 40.dp)
                                 ) {
                                     Text("Hapus dari daftar")
                                 }
@@ -373,10 +394,12 @@ class MuseCloneActivity : ComponentActivity() {
     }
 
     private fun loadClones() {
+        loadError = ""
+
         val raw = try {
             prefs.getString(PREF_ITEMS, null)
         } catch (e: Exception) {
-            error = "Data clone tidak dapat dibaca. Data asli tidak diubah."
+            loadError = "Data clone tidak dapat dibaca. Data asli tidak diubah."
             return
         }
 
@@ -433,7 +456,7 @@ class MuseCloneActivity : ComponentActivity() {
 
             result
         } catch (e: Exception) {
-            error = "Data clone bermasalah: ${
+            loadError = "Data clone bermasalah: ${
                 e.message ?: "format tidak valid"
             }. Data asli tetap dipertahankan."
             return
