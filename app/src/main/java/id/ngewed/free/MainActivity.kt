@@ -135,28 +135,51 @@ class MainActivity : ComponentActivity() {
             mutableStateOf<List<VpnProfile>>(emptyList())
         }
 
-        var selectedId by remember { mutableStateOf<String?>(null) }
-        var status by remember { mutableStateOf("Disconnected") }
-        var busy by remember { mutableStateOf(false) }
-        var message by remember { mutableStateOf("") }
+        var selectedId by remember {
+            mutableStateOf<String?>(null)
+        }
 
-        var showNameDialog by remember { mutableStateOf(false) }
-        var pendingConfig by remember { mutableStateOf("") }
-        var pendingName by remember { mutableStateOf("") }
+        var status by remember {
+            mutableStateOf("Disconnected")
+        }
 
-        fun refreshProfiles() {
-            profiles = try {
+        var busy by remember {
+            mutableStateOf(false)
+        }
+
+        var message by remember {
+            mutableStateOf("")
+        }
+
+        var showNameDialog by remember {
+            mutableStateOf(false)
+        }
+
+        var pendingConfig by remember {
+            mutableStateOf("")
+        }
+
+        var pendingName by remember {
+            mutableStateOf("")
+        }
+
+        fun refreshProfiles(): List<VpnProfile> {
+            val loaded = try {
                 multiStore.getProfiles()
             } catch (e: Exception) {
                 message = "Gagal membaca profil: ${e.message}"
                 emptyList()
             }
 
+            profiles = loaded
+
             if (selectedId == null ||
-                profiles.none { it.id == selectedId }
+                loaded.none { it.id == selectedId }
             ) {
-                selectedId = profiles.firstOrNull()?.id
+                selectedId = loaded.firstOrNull()?.id
             }
+
+            return loaded
         }
 
         fun connectNow() {
@@ -182,13 +205,16 @@ class MainActivity : ComponentActivity() {
 
                     status = wireGuard.currentState().toString()
                     message = "VPN berhasil dihubungkan"
+
                 } catch (e: Exception) {
                     message = e.message ?: "Gagal menghubungkan VPN"
+
                     status = try {
                         wireGuard.currentState().toString()
                     } catch (_: Exception) {
                         "Disconnected"
                     }
+
                 } finally {
                     busy = false
                 }
@@ -217,7 +243,9 @@ class MainActivity : ComponentActivity() {
                                 contentResolver.openInputStream(uri)
                                     ?.bufferedReader()
                                     ?.use { it.readText() }
-                                    ?: throw Exception("File tidak dapat dibaca")
+                                    ?: throw Exception(
+                                        "File tidak dapat dibaca"
+                                    )
                             }
 
                             if (!content.contains("[Interface]") ||
@@ -233,24 +261,31 @@ class MainActivity : ComponentActivity() {
                             showNameDialog = true
 
                         } catch (e: Exception) {
-                            message = e.message ?: "Gagal mengimpor konfigurasi"
+                            message = e.message
+                                ?: "Gagal mengimpor konfigurasi"
                         }
                     }
                 }
             }
 
         LaunchedEffect(Unit) {
-            refreshProfiles()
+            val existingProfiles = refreshProfiles()
 
-            if (profiles.isEmpty()) {
+            // Migrasi konfigurasi lama hanya jika belum ada profil baru.
+            if (existingProfiles.isEmpty()) {
                 try {
                     val old = secureStore.load()
 
                     if (old != null) {
-                        multiStore.addProfile(old.second, old.first)
+                        multiStore.addProfile(
+                            old.second,
+                            old.first
+                        )
+
                         refreshProfiles()
                         message = "Konfigurasi lama berhasil dipindahkan"
                     }
+
                 } catch (e: Exception) {
                     message = "Migrasi profil lama gagal: ${e.message}"
                 }
@@ -301,7 +336,8 @@ class MainActivity : ComponentActivity() {
                                 showNameDialog = false
 
                             } catch (e: Exception) {
-                                message = e.message ?: "Gagal menyimpan server"
+                                message = e.message
+                                    ?: "Gagal menyimpan server"
                             }
                         }
                     ) {
@@ -341,7 +377,6 @@ class MainActivity : ComponentActivity() {
             )
 
             Text("Status: $status")
-
             Text("Server tersimpan: ${profiles.size}")
 
             Button(
@@ -386,11 +421,14 @@ class MainActivity : ComponentActivity() {
                                         wireGuard.loadConfig(profile.config)
                                         selectedId = profile.id
                                         message = "${profile.name} dipilih"
+
                                     } catch (e: Exception) {
-                                        message = e.message ?: "Gagal memilih server"
+                                        message = e.message
+                                            ?: "Gagal memilih server"
                                     }
                                 } else {
-                                    message = "Putuskan VPN sebelum mengganti server"
+                                    message =
+                                        "Putuskan VPN sebelum mengganti server"
                                 }
                             }
                             .padding(vertical = 10.dp),
@@ -405,11 +443,14 @@ class MainActivity : ComponentActivity() {
                                         wireGuard.loadConfig(profile.config)
                                         selectedId = profile.id
                                         message = "${profile.name} dipilih"
+
                                     } catch (e: Exception) {
-                                        message = e.message ?: "Gagal memilih server"
+                                        message = e.message
+                                            ?: "Gagal memilih server"
                                     }
                                 } else {
-                                    message = "Putuskan VPN sebelum mengganti server"
+                                    message =
+                                        "Putuskan VPN sebelum mengganti server"
                                 }
                             }
                         )
@@ -418,6 +459,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(profile.name)
+
                             Text(
                                 "WireGuard",
                                 style = MaterialTheme.typography.bodySmall
@@ -488,7 +530,9 @@ class MainActivity : ComponentActivity() {
                                 message = "VPN berhasil diputus"
 
                             } catch (e: Exception) {
-                                message = e.message ?: "Gagal memutus VPN"
+                                message = e.message
+                                    ?: "Gagal memutus VPN"
+
                             } finally {
                                 busy = false
                             }
