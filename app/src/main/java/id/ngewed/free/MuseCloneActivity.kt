@@ -1,3 +1,4 @@
+
 package id.ngewed.free
 
 import android.content.Context
@@ -109,7 +110,9 @@ class MuseCloneActivity : ComponentActivity() {
                                     onValueChange = {
                                         cloneName = it.take(MAX_NAME_LENGTH)
                                     },
-                                    label = { Text("Nama clone") },
+                                    label = {
+                                        Text("Nama clone")
+                                    },
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(
@@ -122,7 +125,9 @@ class MuseCloneActivity : ComponentActivity() {
                                     onValueChange = {
                                         cloneUrl = it.take(MAX_URL_LENGTH)
                                     },
-                                    label = { Text("URL Muse AI") },
+                                    label = {
+                                        Text("URL Muse AI")
+                                    },
                                     placeholder = {
                                         Text("https://example.com")
                                     },
@@ -149,7 +154,10 @@ class MuseCloneActivity : ComponentActivity() {
                                             }
 
                                             clones.any {
-                                                it.name.equals(name, ignoreCase = true)
+                                                it.name.equals(
+                                                    name,
+                                                    ignoreCase = true
+                                                )
                                             } -> {
                                                 error = "Nama clone sudah digunakan."
                                             }
@@ -161,9 +169,10 @@ class MuseCloneActivity : ComponentActivity() {
                                                     error = "URL tidak valid. Gunakan HTTPS."
                                                 } else {
                                                     val newClone = MuseClone(
-                                                        id = "muse_" + UUID.randomUUID()
-                                                            .toString()
-                                                            .replace("-", ""),
+                                                        id = "muse_" +
+                                                            UUID.randomUUID()
+                                                                .toString()
+                                                                .replace("-", ""),
                                                         name = name,
                                                         url = url
                                                     )
@@ -311,7 +320,9 @@ class MuseCloneActivity : ComponentActivity() {
 
                     item {
                         OutlinedButton(
-                            onClick = { finish() },
+                            onClick = {
+                                finish()
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 8.dp)
@@ -362,32 +373,54 @@ class MuseCloneActivity : ComponentActivity() {
     }
 
     private fun loadClones() {
-        val raw = prefs.getString(PREF_ITEMS, "[]") ?: "[]"
+        val raw = try {
+            prefs.getString(PREF_ITEMS, null)
+        } catch (e: Exception) {
+            error = "Data clone tidak dapat dibaca. Data asli tidak diubah."
+            return
+        }
 
-        val loaded = runCatching {
+        if (raw == null) {
+            clones.clear()
+            return
+        }
+
+        val loaded = try {
             val array = JSONArray(raw)
             val result = mutableListOf<MuseClone>()
             val usedIds = mutableSetOf<String>()
             val usedNames = mutableSetOf<String>()
 
             for (i in 0 until array.length()) {
-                val item = array.optJSONObject(i) ?: continue
+                val item = array.optJSONObject(i)
+                    ?: throw IllegalStateException(
+                        "Data clone nomor ${i + 1} tidak valid."
+                    )
 
                 val id = item.optString("id").trim()
                 val name = item.optString("name").trim()
                 val originalUrl = item.optString("url").trim()
 
-                if (
-                    id.isBlank() ||
-                    name.isBlank() ||
-                    name.length > MAX_NAME_LENGTH ||
-                    id in usedIds ||
-                    name.lowercase() in usedNames
+                require(
+                    id.isNotBlank() &&
+                    name.isNotBlank() &&
+                    name.length <= MAX_NAME_LENGTH
                 ) {
-                    continue
+                    "Data clone nomor ${i + 1} tidak lengkap."
                 }
 
-                val url = normalizeHttpsUrl(originalUrl) ?: continue
+                require(usedIds.add(id)) {
+                    "ID clone duplikat ditemukan."
+                }
+
+                require(usedNames.add(name.lowercase())) {
+                    "Nama clone duplikat ditemukan."
+                }
+
+                val url = normalizeHttpsUrl(originalUrl)
+                    ?: throw IllegalStateException(
+                        "URL clone '$name' tidak valid."
+                    )
 
                 result.add(
                     MuseClone(
@@ -396,22 +429,18 @@ class MuseCloneActivity : ComponentActivity() {
                         url = url
                     )
                 )
-
-                usedIds.add(id)
-                usedNames.add(name.lowercase())
             }
 
             result
-        }.getOrElse {
-            emptyList()
+        } catch (e: Exception) {
+            error = "Data clone bermasalah: ${
+                e.message ?: "format tidak valid"
+            }. Data asli tetap dipertahankan."
+            return
         }
 
         clones.clear()
         clones.addAll(loaded)
-
-        if (loaded.isEmpty() && raw != "[]") {
-            saveClones()
-        }
     }
 
     private fun saveClones() {
