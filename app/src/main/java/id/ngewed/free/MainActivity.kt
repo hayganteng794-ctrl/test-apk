@@ -1,3 +1,4 @@
+
 package id.ngewed.free
 
 import android.app.Activity
@@ -574,6 +575,12 @@ class MainActivity : ComponentActivity() {
 
             Text("Status: $status")
             Text("Server tersimpan: ${profiles.size}")
+
+            // Statistik trafik VPN
+            VpnTrafficCard(
+                controller = wireGuard,
+                connected = connected
+            )
 
             OutlinedButton(
                 onClick = {
