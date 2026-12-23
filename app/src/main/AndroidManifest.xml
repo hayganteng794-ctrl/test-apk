@@ -1,6 +1,8 @@
 
+<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Internet -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
@@ -9,6 +11,7 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
 
+        <!-- Main App -->
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -20,6 +23,7 @@
 
         </activity>
 
+        <!-- Muse AI Clone -->
         <activity
             android:name=".MuseCloneActivity"
             android:exported="false" />
@@ -28,10 +32,11 @@
             android:name=".MuseWebActivity"
             android:exported="false" />
 
+        <!-- WireGuard VPN Service -->
         <service
             android:name="com.wireguard.android.backend.GoBackend$VpnService"
             android:permission="android.permission.BIND_VPN_SERVICE"
-            android:exported="false">
+            android:exported="true">
 
             <intent-filter>
                 <action android:name="android.net.VpnService" />
