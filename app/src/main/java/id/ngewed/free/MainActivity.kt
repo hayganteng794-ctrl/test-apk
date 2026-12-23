@@ -1,3 +1,4 @@
+
 package id.ngewed.free
 
 import android.app.Activity
@@ -52,6 +53,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        NgewedSettings.initialize(this)
+
         val app = application as NgewedApplication
 
         wireGuard = app.wireGuardController
@@ -61,7 +64,7 @@ class MainActivity : ComponentActivity() {
         autoReconnectManager = app.autoReconnectManager
 
         setContent {
-            MaterialTheme {
+            NgewedTheme {
                 MainScreen()
             }
         }
@@ -79,7 +82,11 @@ class MainActivity : ComponentActivity() {
                         selected = pagerState.currentPage == 0,
                         onClick = {
                             scope.launch {
-                                pagerState.animateScrollToPage(0)
+                                if (NgewedShouldReduceAnimations()) {
+                                    pagerState.scrollToPage(0)
+                                } else {
+                                    pagerState.animateScrollToPage(0)
+                                }
                             }
                         },
                         icon = {
@@ -95,7 +102,11 @@ class MainActivity : ComponentActivity() {
                         selected = pagerState.currentPage == 1,
                         onClick = {
                             scope.launch {
-                                pagerState.animateScrollToPage(1)
+                                if (NgewedShouldReduceAnimations()) {
+                                    pagerState.scrollToPage(1)
+                                } else {
+                                    pagerState.animateScrollToPage(1)
+                                }
                             }
                         },
                         icon = {
@@ -126,11 +137,19 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun CloneScreen() {
+        val compact = NgewedIsCompact()
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    horizontal = if (compact) 10.dp else 16.dp,
+                    vertical = if (compact) 10.dp else 18.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(
+                if (compact) 8.dp else 12.dp
+            )
         ) {
             Text(
                 "NGEWED FREE",
@@ -162,11 +181,14 @@ class MainActivity : ComponentActivity() {
 
                 Text("Buka Multi Clone")
             }
+
+            NgewedSettingsPanel()
         }
     }
 
     @Composable
     private fun VpnScreen() {
+        val compact = NgewedIsCompact()
 
         var profiles by remember {
             mutableStateOf<List<VpnProfile>>(emptyList())
@@ -603,8 +625,13 @@ class MainActivity : ComponentActivity() {
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
+                .padding(
+                    horizontal = if (compact) 9.dp else 14.dp,
+                    vertical = if (compact) 8.dp else 12.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(
+                if (compact) 6.dp else 9.dp
+            )
         ) {
 
             Text(
