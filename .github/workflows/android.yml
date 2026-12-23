@@ -40,15 +40,14 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
 
       - name: Check signing password
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
+          set -e
+
           if [ -z "$SIGNING_PASSWORD" ]; then
             echo "SIGNING_PASSWORD belum dibuat."
             exit 1
@@ -66,6 +65,7 @@ jobs:
         run: |
           set -e
           mkdir -p signing
+          mkdir -p app
 
           if [ -f signing/ngewed-release.jks.enc ]; then
             echo "Memulihkan signing key permanen."
@@ -116,10 +116,22 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Check project files
+        run: |
+          set -e
+
+          test -f settings.gradle.kts
+          test -f build.gradle.kts
+          test -f app/build.gradle.kts
+          test -f app/src/main/AndroidManifest.xml
+
+          echo "Struktur project berhasil diperiksa."
+
       - name: Build signed release APK
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
+          set -e
           gradle :app:assembleRelease
 
       - name: Verify APK
@@ -142,6 +154,8 @@ jobs:
           fi
 
           "$APKSIGNER" verify --verbose "$APK"
+
+          echo "APK berhasil diverifikasi."
 
       - name: Upload release APK
         uses: actions/upload-artifact@v4
