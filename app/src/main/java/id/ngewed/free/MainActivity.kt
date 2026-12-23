@@ -1,3 +1,4 @@
+
 package id.ngewed.free
 
 import android.app.Activity
@@ -13,6 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
@@ -54,16 +57,19 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun MainScreen() {
-        var selectedTab by remember {
-            mutableIntStateOf(0)
-        }
+        val pagerState = rememberPagerState(pageCount = { 2 })
+        val scope = rememberCoroutineScope()
 
         Scaffold(
             bottomBar = {
                 NavigationBar {
                     NavigationBarItem(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
+                        selected = pagerState.currentPage == 0,
+                        onClick = {
+                            scope.launch {
+                                pagerState.animateScrollToPage(0)
+                            }
+                        },
                         icon = {
                             Icon(
                                 Icons.Default.Apps,
@@ -74,8 +80,12 @@ class MainActivity : ComponentActivity() {
                     )
 
                     NavigationBarItem(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
+                        selected = pagerState.currentPage == 1,
+                        onClick = {
+                            scope.launch {
+                                pagerState.animateScrollToPage(1)
+                            }
+                        },
                         icon = {
                             Icon(
                                 Icons.Default.Security,
@@ -88,15 +98,16 @@ class MainActivity : ComponentActivity() {
             }
         ) { padding ->
 
-            Box(
+            HorizontalPager(
+                state = pagerState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding)
-            ) {
-                if (selectedTab == 0) {
-                    CloneScreen()
-                } else {
-                    VpnScreen()
+                    .padding(padding),
+                beyondViewportPageCount = 1
+            ) { page ->
+                when (page) {
+                    0 -> CloneScreen()
+                    1 -> VpnScreen()
                 }
             }
         }
@@ -107,8 +118,8 @@ class MainActivity : ComponentActivity() {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 "NGEWED FREE",
@@ -185,7 +196,8 @@ class MainActivity : ComponentActivity() {
 
             profiles = loaded
 
-            if (selectedId == null ||
+            if (
+                selectedId == null ||
                 loaded.none { it.id == selectedId }
             ) {
                 selectedId = loaded.firstOrNull()?.id
@@ -435,8 +447,8 @@ class MainActivity : ComponentActivity() {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
 
             Text(
