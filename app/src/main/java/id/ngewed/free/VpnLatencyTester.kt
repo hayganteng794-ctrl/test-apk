@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -72,10 +73,6 @@ object VpnLatencyTester {
             }
         }
 
-        require(results.size == 3) {
-            "Pengujian latency tidak lengkap."
-        }
-
         return VpnLatencyResult(
             best = results.minOrNull() ?: 0L,
             average = results.average().toLong(),
@@ -111,13 +108,13 @@ fun VpnLatencyCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                "HTTPS Latency Test",
+                "HTTPS LATENCY TEST",
                 style = MaterialTheme.typography.titleMedium
             )
 
             Text(
                 if (connected) {
-                    "Tes respons melalui koneksi VPN."
+                    "Tes respons koneksi saat VPN aktif."
                 } else {
                     "Hubungkan VPN sebelum melakukan tes."
                 },
@@ -128,20 +125,9 @@ fun VpnLatencyCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                LatencyValue(
-                    label = "BEST",
-                    value = result?.best
-                )
-
-                LatencyValue(
-                    label = "AVERAGE",
-                    value = result?.average
-                )
-
-                LatencyValue(
-                    label = "WORST",
-                    value = result?.worst
-                )
+                LatencyValue("BEST", result?.best)
+                LatencyValue("AVERAGE", result?.average)
+                LatencyValue("WORST", result?.worst)
             }
 
             Button(
@@ -166,11 +152,8 @@ fun VpnLatencyCard(
                 }
             ) {
                 Text(
-                    if (testing) {
-                        "Mengukur..."
-                    } else {
-                        "Mulai Tes Latency"
-                    }
+                    if (testing) "Mengukur..."
+                    else "Mulai Tes Latency"
                 )
             }
 
@@ -190,7 +173,7 @@ fun VpnLatencyCard(
             }
 
             Text(
-                "Satuan: milidetik (ms). Hasil mencakup waktu koneksi HTTPS, termasuk jaringan dan TLS.",
+                "Satuan ms. Hasil mencakup koneksi HTTPS dan TLS, bukan ICMP ping.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -199,7 +182,7 @@ fun VpnLatencyCard(
 }
 
 @Composable
-private fun LatencyValue(
+private fun RowScope.LatencyValue(
     label: String,
     value: Long?
 ) {
