@@ -14,13 +14,17 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -58,9 +62,7 @@ class MainActivity : ComponentActivity() {
                 NavigationBar {
                     NavigationBarItem(
                         selected = selectedTab == 0,
-                        onClick = {
-                            selectedTab = 0
-                        },
+                        onClick = { selectedTab = 0 },
                         icon = {
                             Icon(
                                 Icons.Default.Apps,
@@ -72,9 +74,7 @@ class MainActivity : ComponentActivity() {
 
                     NavigationBarItem(
                         selected = selectedTab == 1,
-                        onClick = {
-                            selectedTab = 1
-                        },
+                        onClick = { selectedTab = 1 },
                         icon = {
                             Icon(
                                 Icons.Default.Security,
@@ -152,7 +152,7 @@ class MainActivity : ComponentActivity() {
         }
 
         var status by remember {
-            mutableStateOf("Disconnected")
+            mutableStateOf("DOWN")
         }
 
         var busy by remember {
@@ -175,12 +175,9 @@ class MainActivity : ComponentActivity() {
             mutableStateOf("")
         }
 
-        fun refreshProfiles(): List<VpnProfile> {
-            val loaded = try {
+        suspend fun refreshProfiles() {
+            val loaded = withContext(Dispatchers.IO) {
                 multiStore.getProfiles()
-            } catch (e: Exception) {
-                message = "Gagal membaca profil: ${e.message}"
-                emptyList()
             }
 
             profiles = loaded
@@ -190,8 +187,6 @@ class MainActivity : ComponentActivity() {
             ) {
                 selectedId = loaded.firstOrNull()?.id
             }
-
-            return loaded
         }
 
         fun connectNow() {
@@ -200,7 +195,7 @@ class MainActivity : ComponentActivity() {
             }
 
             if (profile == null) {
-                message = "Pilih server VPN terlebih dahulu"
+                message = "Pilih server VPN terlebih dahulu."
                 return
             }
 
@@ -219,22 +214,22 @@ class MainActivity : ComponentActivity() {
 
                     status = newState.toString()
 
-                    if (newState == com.wireguard.android.backend.Tunnel.State.UP) {
-                        message = "VPN berhasil dihubungkan"
+                    message = if (newState == Tunnel.State.UP) {
+                        "VPN berhasil dihubungkan."
                     } else {
-                        message = "VPN belum berhasil terhubung"
+                        "VPN belum berhasil terhubung."
                     }
 
                 } catch (e: Exception) {
                     message = e.message
-                        ?: "Gagal menghubungkan VPN"
+                        ?: "Gagal menghubungkan VPN."
 
                     status = try {
                         withContext(Dispatchers.IO) {
                             wireGuard.currentState().toString()
                         }
                     } catch (_: Exception) {
-                        "Disconnected"
+                        "DOWN"
                     }
 
                 } finally {
@@ -250,7 +245,7 @@ class MainActivity : ComponentActivity() {
                 if (result.resultCode == Activity.RESULT_OK) {
                     connectNow()
                 } else {
-                    message = "Izin VPN belum diberikan"
+                    message = "Izin VPN belum diberikan."
                 }
             }
 
@@ -268,10 +263,13 @@ class MainActivity : ComponentActivity() {
                                     ?.bufferedReader(Charsets.UTF_8)
                                     ?.use { it.readText() }
                                     ?: throw Exception(
-                                        "File tidak dapat dibaca"
+                                        "File tidak dapat dibaca."
                                     )
 
-                                // Validasi menggunakan parser resmi WireGuard.
+                                require(text.length <= 1_048_576) {
+                                    "Ukuran konfigurasi maksimal 1 MB."
+                                }
+
                                 Config.parse(
                                     ByteArrayInputStream(
                                         text.toByteArray(Charsets.UTF_8)
@@ -284,23 +282,32 @@ class MainActivity : ComponentActivity() {
                             pendingConfig = content
                             pendingName = "WireGuard ${profiles.size + 1}"
                             showNameDialog = true
-                            message = "Konfigurasi valid"
+                            message = "Konfigurasi valid."
 
                         } catch (e: Exception) {
                             message = e.message
-                                ?: "Konfigurasi WireGuard tidak valid"
+                                ?: "Konfigurasi WireGuard tidak valid."
                         }
                     }
                 }
             }
 
         LaunchedEffect(Unit) {
-            val existingProfiles = withContext(Dispatchers.IO) {
+            try {
                 refreshProfiles()
+            } catch (e: Exception) {
+                message = "Gagal membaca profil: ${e.message}"
             }
 
-            // Migrasi konfigurasi lama jika profil baru belum tersedia.
-            if (existingProfiles.isEmpty()) {
+            status = try {
+                withContext(Dispatchers.IO) {
+                    wireGuard.currentState().toString()
+                }
+            } catch (_: Exception) {
+                "DOWN"
+            }
+
+            if (profiles.isEmpty()) {
                 try {
                     val old = withContext(Dispatchers.IO) {
                         secureStore.load()
@@ -314,24 +321,12 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        withContext(Dispatchers.IO) {
-                            refreshProfiles()
-                        }
-
-                        message = "Konfigurasi lama berhasil dipindahkan"
+                        refreshProfiles()
+                        message = "Konfigurasi lama berhasil dipindahkan."
                     }
-
                 } catch (e: Exception) {
                     message = "Migrasi profil lama gagal: ${e.message}"
                 }
-            }
-
-            status = try {
-                withContext(Dispatchers.IO) {
-                    wireGuard.currentState().toString()
-                }
-            } catch (_: Exception) {
-                "Disconnected"
             }
         }
 
@@ -347,7 +342,7 @@ class MainActivity : ComponentActivity() {
                     OutlinedTextField(
                         value = pendingName,
                         onValueChange = {
-                            pendingName = it
+                            pendingName = it.take(60)
                         },
                         label = {
                             Text("Contoh: Proton SG")
@@ -357,14 +352,16 @@ class MainActivity : ComponentActivity() {
                 },
                 confirmButton = {
                     TextButton(
-                        enabled = pendingName.isNotBlank(),
+                        enabled = pendingName.isNotBlank() && !busy,
                         onClick = {
                             val name = pendingName.trim()
 
                             if (name.isEmpty()) {
-                                message = "Nama server tidak boleh kosong"
+                                message = "Nama server tidak boleh kosong."
                                 return@TextButton
                             }
+
+                            busy = true
 
                             lifecycleScope.launch {
                                 try {
@@ -375,17 +372,17 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
 
-                                    withContext(Dispatchers.IO) {
-                                        refreshProfiles()
-                                    }
+                                    refreshProfiles()
 
                                     selectedId = added.id
-                                    message = "Server berhasil ditambahkan"
+                                    message = "Server berhasil ditambahkan."
                                     showNameDialog = false
 
                                 } catch (e: Exception) {
                                     message = e.message
-                                        ?: "Gagal menyimpan server"
+                                        ?: "Gagal menyimpan server."
+                                } finally {
+                                    busy = false
                                 }
                             }
                         }
@@ -430,13 +427,15 @@ class MainActivity : ComponentActivity() {
 
             Button(
                 onClick = {
-                    importLauncher.launch(
-                        arrayOf(
-                            "application/octet-stream",
-                            "text/plain",
-                            "*/*"
+                    if (!busy) {
+                        importLauncher.launch(
+                            arrayOf(
+                                "application/octet-stream",
+                                "text/plain",
+                                "*/*"
+                            )
                         )
-                    )
+                    }
                 },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !busy
@@ -458,8 +457,7 @@ class MainActivity : ComponentActivity() {
 
             if (profiles.isEmpty()) {
                 Text(
-                    "Belum ada server VPN. Import file WireGuard .conf terlebih dahulu.",
-                    style = MaterialTheme.typography.bodyMedium
+                    "Belum ada server VPN. Import file WireGuard .conf terlebih dahulu."
                 )
             }
 
@@ -469,7 +467,7 @@ class MainActivity : ComponentActivity() {
                     .fillMaxWidth()
             ) {
                 items(
-                    profiles,
+                    items = profiles,
                     key = { it.id }
                 ) { profile ->
 
@@ -480,7 +478,7 @@ class MainActivity : ComponentActivity() {
                                 enabled = !busy && !connected
                             ) {
                                 selectedId = profile.id
-                                message = "${profile.name} dipilih"
+                                message = "${profile.name} dipilih."
                             }
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -490,7 +488,7 @@ class MainActivity : ComponentActivity() {
                             enabled = !busy && !connected,
                             onClick = {
                                 selectedId = profile.id
-                                message = "${profile.name} dipilih"
+                                message = "${profile.name} dipilih."
                             }
                         )
 
@@ -508,6 +506,8 @@ class MainActivity : ComponentActivity() {
                         IconButton(
                             enabled = !busy && !connected,
                             onClick = {
+                                busy = true
+
                                 lifecycleScope.launch {
                                     try {
                                         withContext(Dispatchers.IO) {
@@ -515,11 +515,13 @@ class MainActivity : ComponentActivity() {
                                         }
 
                                         refreshProfiles()
-                                        message = "Server berhasil dihapus"
+                                        message = "Server berhasil dihapus."
 
                                     } catch (e: Exception) {
                                         message = e.message
-                                            ?: "Gagal menghapus server"
+                                            ?: "Gagal menghapus server."
+                                    } finally {
+                                        busy = false
                                     }
                                 }
                             }
@@ -547,19 +549,19 @@ class MainActivity : ComponentActivity() {
             ) {
                 Button(
                     onClick = {
-                        if (busy) return@Button
+                        if (!busy) {
+                            val permissionIntent =
+                                VpnService.prepare(this@MainActivity)
 
-                        val permissionIntent =
-                            VpnService.prepare(this@MainActivity)
-
-                        if (permissionIntent != null) {
-                            vpnPermissionLauncher.launch(permissionIntent)
-                        } else {
-                            connectNow()
+                            if (permissionIntent != null) {
+                                vpnPermissionLauncher.launch(permissionIntent)
+                            } else {
+                                connectNow()
+                            }
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    enabled = !busy && !connected
+                    enabled = !busy && !connected && selectedProfile != null
                 ) {
                     Text("Connect")
                 }
@@ -579,12 +581,15 @@ class MainActivity : ComponentActivity() {
                                 }
 
                                 status = newState.toString()
-                                message = "VPN berhasil diputus"
+                                message = if (newState == Tunnel.State.DOWN) {
+                                    "VPN berhasil diputus."
+                                } else {
+                                    "VPN masih aktif."
+                                }
 
                             } catch (e: Exception) {
                                 message = e.message
-                                    ?: "Gagal memutus VPN"
-
+                                    ?: "Gagal memutus VPN."
                             } finally {
                                 busy = false
                             }
