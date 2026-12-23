@@ -1,15 +1,13 @@
+
 package id.ngewed.free
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import com.wireguard.config.Config
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
-import java.security.KeyStore
-import java.util.UUID
+import java.nio.charset.StandardCharsets
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -18,248 +16,208 @@ import javax.crypto.spec.GCMParameterSpec
 data class VpnProfile(
     val id: String,
     val name: String,
-    val config: String
+    val config: String,
+    val countryCode: String? = null,
+    val countryName: String? = null
 )
 
 class MultiVpnConfigStore(context: Context) {
 
-    private val prefs = context.applicationContext.getSharedPreferences(
-        "ngewed_multi_vpn_store",
-        Context.MODE_PRIVATE
-    )
-
-    private val alias = "ngewed_multi_vpn_key"
-
     companion object {
+        private const val PREFS_NAME = "ngewed_multi_vpn_store"
+        private const val KEY_ALIAS = "ngewed_multi_vpn_key"
+        private const val DATA_KEY = "encrypted_profiles"
         private const val MAX_PROFILES = 100
-        private const val MAX_NAME_LENGTH = 60
         private const val MAX_CONFIG_SIZE = 1024 * 1024
-
-        private const val KEY_IV = "iv"
-        private const val KEY_DATA = "data"
     }
+
+    private val prefs = context.applicationContext
+        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     @Synchronized
     fun getProfiles(): List<VpnProfile> {
-        val ivText = prefs.getString(KEY_IV, null)
-        val dataText = prefs.getString(KEY_DATA, null)
+        return try {
+            val encrypted = prefs.getString(DATA_KEY, null)
+                ?: return emptyList()
 
-        if (ivText == null && dataText == null) {
-            return emptyList()
+            val json = decrypt(encrypted)
+            val array = JSONArray(json)
+            val profiles = mutableListOf<VpnProfile>()
+
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+
+                val id = item.optString("id", "")
+                val name = item.optString("name", "")
+                val config = item.optString("config", "")
+
+                if (id.isBlank() || name.isBlank() || config.isBlank()) {
+                    continue
+                }
+
+                val countryCode = item.optString("countryCode", "")
+                    .takeIf { it.isNotBlank() }
+
+                val countryName = item.optString("countryName", "")
+                    .takeIf { it.isNotBlank() }
+
+                profiles.add(
+                    VpnProfile(
+                        id = id,
+                        name = name,
+                        config = config,
+                        countryCode = countryCode,
+                        countryName = countryName
+                    )
+                )
+            }
+
+            profiles
+        } catch (_: Exception) {
+            emptyList()
         }
-
-        require(!ivText.isNullOrBlank() && !dataText.isNullOrBlank()) {
-            "Data profil VPN tidak lengkap."
-        }
-
-        val key = getExistingKey()
-            ?: throw IllegalStateException(
-                "Kunci keamanan VPN tidak ditemukan. Data terenkripsi tidak dapat dibuka."
-            )
-
-        val iv = Base64.decode(ivText, Base64.NO_WRAP)
-        val encryptedData = Base64.decode(dataText, Base64.NO_WRAP)
-
-        require(iv.size == 12) {
-            "Data IV VPN tidak valid."
-        }
-
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-
-        cipher.init(
-            Cipher.DECRYPT_MODE,
-            key,
-            GCMParameterSpec(128, iv)
-        )
-
-        val plainBytes = cipher.doFinal(encryptedData)
-        val plainText = plainBytes.toString(Charsets.UTF_8)
-
-        val array = JSONArray(plainText)
-
-        require(array.length() <= MAX_PROFILES) {
-            "Jumlah profil VPN melebihi batas."
-        }
-
-        val result = ArrayList<VpnProfile>()
-
-        for (i in 0 until array.length()) {
-            val item = array.getJSONObject(i)
-
-            val profile = VpnProfile(
-                id = item.getString("id"),
-                name = item.getString("name"),
-                config = item.getString("config")
-            )
-
-            validateProfile(profile)
-
-            result.add(profile)
-        }
-
-        return result
     }
 
     @Synchronized
     fun addProfile(
         name: String,
-        config: String
+        config: String,
+        countryCode: String? = null,
+        countryName: String? = null
     ): VpnProfile {
-
         val cleanName = name.trim()
 
-        require(cleanName.isNotEmpty()) {
-            "Nama server tidak boleh kosong."
+        require(cleanName.isNotBlank()) {
+            "Nama VPN tidak boleh kosong"
         }
 
-        require(cleanName.length <= MAX_NAME_LENGTH) {
-            "Nama server maksimal $MAX_NAME_LENGTH karakter."
+        require(config.isNotBlank()) {
+            "Konfigurasi VPN kosong"
         }
 
-        validateConfig(config)
+        require(config.toByteArray(StandardCharsets.UTF_8).size <= MAX_CONFIG_SIZE) {
+            "Konfigurasi VPN terlalu besar"
+        }
+
+        com.wireguard.config.Config.parse(
+            config.byteInputStream()
+        )
 
         val profiles = getProfiles().toMutableList()
 
         require(profiles.size < MAX_PROFILES) {
-            "Maksimal $MAX_PROFILES profil VPN."
+            "Maksimal $MAX_PROFILES profil VPN"
         }
 
         val profile = VpnProfile(
-            id = UUID.randomUUID().toString(),
+            id = java.util.UUID.randomUUID().toString(),
             name = cleanName,
-            config = config.trim()
+            config = config,
+            countryCode = countryCode,
+            countryName = countryName
         )
 
         profiles.add(profile)
-
         saveProfiles(profiles)
 
         return profile
     }
 
     @Synchronized
-    fun removeProfile(id: String) {
-        require(id.isNotBlank()) {
-            "ID profil tidak valid."
+    fun removeProfile(id: String): Boolean {
+        val profiles = getProfiles().toMutableList()
+        val removed = profiles.removeAll { it.id == id }
+
+        if (removed) {
+            saveProfiles(profiles)
         }
 
-        val profiles = getProfiles()
-            .filterNot { it.id == id }
-
-        saveProfiles(profiles)
+        return removed
     }
 
     @Synchronized
-    fun saveProfiles(profiles: List<VpnProfile>) {
+    fun updateProfile(profile: VpnProfile): Boolean {
+        val profiles = getProfiles().toMutableList()
+        val index = profiles.indexOfFirst { it.id == profile.id }
 
-        require(profiles.size <= MAX_PROFILES) {
-            "Maksimal $MAX_PROFILES profil VPN."
-        }
+        if (index == -1) return false
 
-        profiles.forEach {
-            validateProfile(it)
-        }
+        profiles[index] = profile
+        saveProfiles(profiles)
 
-        val ids = profiles.map { it.id }.toSet()
+        return true
+    }
 
-        require(ids.size == profiles.size) {
-            "Ditemukan ID profil VPN duplikat."
-        }
-
+    @Synchronized
+    private fun saveProfiles(profiles: List<VpnProfile>) {
         val array = JSONArray()
 
         profiles.forEach { profile ->
-            array.put(
-                JSONObject().apply {
-                    put("id", profile.id)
-                    put("name", profile.name)
-                    put("config", profile.config)
-                }
-            )
+            val item = JSONObject()
+            item.put("id", profile.id)
+            item.put("name", profile.name)
+            item.put("config", profile.config)
+            item.put("countryCode", profile.countryCode ?: "")
+            item.put("countryName", profile.countryName ?: "")
+            array.put(item)
         }
+
+        val encrypted = encrypt(array.toString())
+
+        check(
+            prefs.edit()
+                .putString(DATA_KEY, encrypted)
+                .commit()
+        ) {
+            "Gagal menyimpan profil VPN"
+        }
+    }
+
+    private fun encrypt(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getSecretKey())
+
+        val encrypted = cipher.doFinal(
+            value.toByteArray(StandardCharsets.UTF_8)
+        )
+
+        val combined = cipher.iv + encrypted
+
+        return Base64.encodeToString(
+            combined,
+            Base64.NO_WRAP
+        )
+    }
+
+    private fun decrypt(value: String): String {
+        val combined = Base64.decode(value, Base64.NO_WRAP)
+
+        require(combined.size > 12) {
+            "Data VPN tidak valid"
+        }
+
+        val iv = combined.copyOfRange(0, 12)
+        val encrypted = combined.copyOfRange(12, combined.size)
 
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-
         cipher.init(
-            Cipher.ENCRYPT_MODE,
-            getOrCreateKey()
+            Cipher.DECRYPT_MODE,
+            getSecretKey(),
+            GCMParameterSpec(128, iv)
         )
 
-        val encryptedData = cipher.doFinal(
-            array.toString().toByteArray(Charsets.UTF_8)
+        return String(
+            cipher.doFinal(encrypted),
+            StandardCharsets.UTF_8
         )
-
-        val ivText = Base64.encodeToString(
-            cipher.iv,
-            Base64.NO_WRAP
-        )
-
-        val dataText = Base64.encodeToString(
-            encryptedData,
-            Base64.NO_WRAP
-        )
-
-        val saved = prefs.edit()
-            .putString(KEY_IV, ivText)
-            .putString(KEY_DATA, dataText)
-            .commit()
-
-        check(saved) {
-            "Gagal menyimpan profil VPN."
-        }
     }
 
-    private fun validateProfile(profile: VpnProfile) {
-        require(profile.id.isNotBlank()) {
-            "ID profil VPN kosong."
-        }
+    private fun getSecretKey(): SecretKey {
+        val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore")
+        keyStore.load(null)
 
-        require(profile.name.isNotBlank()) {
-            "Nama profil VPN kosong."
-        }
-
-        require(profile.name.length <= MAX_NAME_LENGTH) {
-            "Nama profil VPN terlalu panjang."
-        }
-
-        validateConfig(profile.config)
-    }
-
-    private fun validateConfig(config: String) {
-        require(config.isNotBlank()) {
-            "Konfigurasi WireGuard kosong."
-        }
-
-        require(config.toByteArray(Charsets.UTF_8).size <= MAX_CONFIG_SIZE) {
-            "Ukuran konfigurasi VPN terlalu besar."
-        }
-
-        try {
-            Config.parse(
-                ByteArrayInputStream(
-                    config.toByteArray(Charsets.UTF_8)
-                )
-            )
-        } catch (e: Exception) {
-            throw IllegalArgumentException(
-                "Konfigurasi WireGuard tidak valid: ${e.message}",
-                e
-            )
-        }
-    }
-
-    private fun getExistingKey(): SecretKey? {
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply {
-            load(null)
-        }
-
-        return keyStore.getKey(alias, null) as? SecretKey
-    }
-
-    private fun getOrCreateKey(): SecretKey {
-        getExistingKey()?.let {
-            return it
-        }
+        val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
 
         val generator = KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES,
@@ -268,15 +226,12 @@ class MultiVpnConfigStore(context: Context) {
 
         generator.init(
             KeyGenParameterSpec.Builder(
-                alias,
+                KEY_ALIAS,
                 KeyProperties.PURPOSE_ENCRYPT or
                     KeyProperties.PURPOSE_DECRYPT
             )
-                .setKeySize(256)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(
-                    KeyProperties.ENCRYPTION_PADDING_NONE
-                )
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setRandomizedEncryptionRequired(true)
                 .build()
         )
