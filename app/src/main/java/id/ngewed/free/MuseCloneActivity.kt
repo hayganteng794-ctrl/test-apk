@@ -1,10 +1,9 @@
-
 package id.ngewed.free
 
 import android.content.Context
 import android.content.Intent
-import android.os.Bundle
 import android.net.Uri
+import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -32,9 +31,15 @@ class MuseCloneActivity : ComponentActivity() {
         getSharedPreferences("muse_clones", Context.MODE_PRIVATE)
     }
 
+    companion object {
+        private const val PREF_ITEMS = "items"
+        private const val MAX_CLONES = 20
+        private const val MAX_NAME_LENGTH = 40
+        private const val MAX_URL_LENGTH = 2048
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         loadClones()
 
         setContent {
@@ -54,58 +59,75 @@ class MuseCloneActivity : ComponentActivity() {
                         style = MaterialTheme.typography.headlineSmall
                     )
 
-                    Text("Kelola beberapa profil Muse AI.")
+                    Text("Kelola profil Muse AI secara terpisah.")
 
                     OutlinedTextField(
                         value = cloneName,
-                        onValueChange = { cloneName = it },
+                        onValueChange = {
+                            cloneName = it.take(MAX_NAME_LENGTH)
+                        },
                         label = { Text("Nama clone") },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
                     )
 
                     OutlinedTextField(
                         value = cloneUrl,
-                        onValueChange = { cloneUrl = it },
+                        onValueChange = {
+                            cloneUrl = it.take(MAX_URL_LENGTH)
+                        },
                         label = { Text("URL Muse AI") },
                         placeholder = { Text("https://example.com") },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
                     )
 
                     Button(
                         onClick = {
                             val name = cloneName.trim()
-                            var url = cloneUrl.trim()
+                            val inputUrl = cloneUrl.trim()
 
-                            if (name.isBlank()) {
-                                error = "Nama clone wajib diisi."
-                            } else {
-                                if (!url.startsWith("https://") &&
-                                    !url.startsWith("http://")) {
-                                    url = "https://$url"
+                            when {
+                                name.isBlank() -> {
+                                    error = "Nama clone wajib diisi."
                                 }
 
-                                val parsed = runCatching {
-                                    Uri.parse(url)
-                                }.getOrNull()
+                                inputUrl.isBlank() -> {
+                                    error = "URL wajib diisi."
+                                }
 
-                                if (parsed == null ||
-                                    parsed.host.isNullOrBlank() ||
-                                    parsed.scheme !in listOf("https", "http")) {
-                                    error = "URL tidak valid."
-                                } else {
-                                    clones.add(
-                                        MuseClone(
-                                            id = "muse_" + UUID.randomUUID()
-                                                .toString().replace("-", ""),
-                                            name = name,
-                                            url = url
+                                clones.size >= MAX_CLONES -> {
+                                    error = "Maksimal $MAX_CLONES clone."
+                                }
+
+                                clones.any {
+                                    it.name.equals(name, ignoreCase = true)
+                                } -> {
+                                    error = "Nama clone sudah digunakan."
+                                }
+
+                                else -> {
+                                    val url = normalizeHttpsUrl(inputUrl)
+
+                                    if (url == null) {
+                                        error = "URL tidak valid. Gunakan HTTPS."
+                                    } else {
+                                        clones.add(
+                                            MuseClone(
+                                                id = "muse_" +
+                                                    UUID.randomUUID()
+                                                        .toString()
+                                                        .replace("-", ""),
+                                                name = name,
+                                                url = url
+                                            )
                                         )
-                                    )
 
-                                    saveClones()
-                                    cloneName = ""
-                                    cloneUrl = ""
-                                    error = ""
+                                        saveClones()
+                                        cloneName = ""
+                                        cloneUrl = ""
+                                        error = ""
+                                    }
                                 }
                             }
                         },
@@ -123,7 +145,7 @@ class MuseCloneActivity : ComponentActivity() {
 
                     HorizontalDivider()
 
-                    Text("Daftar Clone (${clones.size})")
+                    Text("Daftar Clone (${clones.size}/$MAX_CLONES)")
 
                     LazyColumn(
                         modifier = Modifier.weight(1f),
@@ -152,11 +174,11 @@ class MuseCloneActivity : ComponentActivity() {
                                             val intent = Intent(
                                                 this@MuseCloneActivity,
                                                 MuseWebActivity::class.java
-                                            )
-
-                                            intent.putExtra("profile_id", clone.id)
-                                            intent.putExtra("clone_name", clone.name)
-                                            intent.putExtra("clone_url", clone.url)
+                                            ).apply {
+                                                putExtra("profile_id", clone.id)
+                                                putExtra("clone_name", clone.name)
+                                                putExtra("clone_url", clone.url)
+                                            }
 
                                             startActivity(intent)
                                         },
@@ -167,7 +189,9 @@ class MuseCloneActivity : ComponentActivity() {
 
                                     OutlinedButton(
                                         onClick = {
-                                            clones.remove(clone)
+                                            clones.removeAll {
+                                                it.id == clone.id
+                                            }
                                             saveClones()
                                         },
                                         modifier = Modifier.fillMaxWidth()
@@ -190,25 +214,94 @@ class MuseCloneActivity : ComponentActivity() {
         }
     }
 
+    private fun normalizeHttpsUrl(input: String): String? {
+        val candidate = if (
+            input.startsWith("https://", true) ||
+            input.startsWith("http://", true)
+        ) {
+            input
+        } else {
+            "https://$input"
+        }
+
+        if (candidate.length > MAX_URL_LENGTH) return null
+
+        if (candidate.any {
+            it.isWhitespace() || it.isISOControl()
+        }) {
+            return null
+        }
+
+        return runCatching {
+            val uri = Uri.parse(candidate)
+
+            if (
+                !uri.isHierarchical ||
+                !uri.scheme.equals("https", true) ||
+                uri.host.isNullOrBlank() ||
+                uri.userInfo != null ||
+                uri.port == 0 ||
+                uri.port > 65535
+            ) {
+                return null
+            }
+
+            uri.normalizeScheme().toString()
+        }.getOrNull()
+    }
+
     private fun loadClones() {
-        clones.clear()
+        val raw = prefs.getString(PREF_ITEMS, "[]") ?: "[]"
 
-        val raw = prefs.getString("items", "[]") ?: "[]"
-
-        runCatching {
+        val loaded = runCatching {
             val array = JSONArray(raw)
+            val result = mutableListOf<MuseClone>()
+            val usedIds = mutableSetOf<String>()
+            val usedNames = mutableSetOf<String>()
 
             for (i in 0 until array.length()) {
-                val item = array.getJSONObject(i)
+                if (result.size >= MAX_CLONES) break
 
-                clones.add(
+                val item = array.optJSONObject(i) ?: continue
+
+                val id = item.optString("id").trim()
+                val name = item.optString("name").trim()
+                val originalUrl = item.optString("url").trim()
+
+                if (
+                    id.isBlank() ||
+                    name.isBlank() ||
+                    name.length > MAX_NAME_LENGTH ||
+                    id in usedIds ||
+                    name.lowercase() in usedNames
+                ) {
+                    continue
+                }
+
+                val url = normalizeHttpsUrl(originalUrl) ?: continue
+
+                result.add(
                     MuseClone(
-                        id = item.getString("id"),
-                        name = item.getString("name"),
-                        url = item.getString("url")
+                        id = id,
+                        name = name,
+                        url = url
                     )
                 )
+
+                usedIds.add(id)
+                usedNames.add(name.lowercase())
             }
+
+            result
+        }.getOrElse {
+            emptyList()
+        }
+
+        clones.clear()
+        clones.addAll(loaded)
+
+        if (loaded.isEmpty() && raw != "[]") {
+            saveClones()
         }
     }
 
@@ -225,8 +318,12 @@ class MuseCloneActivity : ComponentActivity() {
             )
         }
 
-        prefs.edit()
-            .putString("items", array.toString())
-            .apply()
+        check(
+            prefs.edit()
+                .putString(PREF_ITEMS, array.toString())
+                .commit()
+        ) {
+            "Gagal menyimpan daftar clone."
+        }
     }
 }
