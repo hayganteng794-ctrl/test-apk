@@ -1,3 +1,4 @@
+
 package id.ngewed.free
 
 import android.content.Context
@@ -47,177 +48,240 @@ class MuseCloneActivity : ComponentActivity() {
                 var cloneUrl by remember { mutableStateOf("") }
                 var error by remember { mutableStateOf("") }
 
-                Column(
+                LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(18.dp),
+                        .windowInsetsPadding(WindowInsets.safeDrawing),
+                    contentPadding = PaddingValues(
+                        horizontal = 16.dp,
+                        vertical = 14.dp
+                    ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        "MUSE AI MULTI CLONE",
-                        style = MaterialTheme.typography.headlineSmall
-                    )
-
-                    Text("Kelola profil Muse AI tanpa batas jumlah clone.")
-
-                    OutlinedTextField(
-                        value = cloneName,
-                        onValueChange = {
-                            cloneName = it.take(MAX_NAME_LENGTH)
-                        },
-                        label = { Text("Nama clone") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-
-                    OutlinedTextField(
-                        value = cloneUrl,
-                        onValueChange = {
-                            cloneUrl = it.take(MAX_URL_LENGTH)
-                        },
-                        label = { Text("URL Muse AI") },
-                        placeholder = { Text("https://example.com") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-
-                    Button(
-                        onClick = {
-                            val name = cloneName.trim()
-                            val inputUrl = cloneUrl.trim()
-
-                            when {
-                                name.isBlank() -> {
-                                    error = "Nama clone wajib diisi."
-                                }
-
-                                inputUrl.isBlank() -> {
-                                    error = "URL wajib diisi."
-                                }
-
-                                clones.any {
-                                    it.name.equals(name, ignoreCase = true)
-                                } -> {
-                                    error = "Nama clone sudah digunakan."
-                                }
-
-                                else -> {
-                                    val url = normalizeHttpsUrl(inputUrl)
-
-                                    if (url == null) {
-                                        error = "URL tidak valid. Gunakan HTTPS."
-                                    } else {
-                                        val newClone = MuseClone(
-                                            id = "muse_" + UUID.randomUUID()
-                                                .toString()
-                                                .replace("-", ""),
-                                            name = name,
-                                            url = url
-                                        )
-
-                                        clones.add(newClone)
-
-                                        try {
-                                            saveClones()
-                                            cloneName = ""
-                                            cloneUrl = ""
-                                            error = ""
-                                        } catch (e: Exception) {
-                                            clones.remove(newClone)
-                                            error = e.message
-                                                ?: "Gagal menyimpan clone."
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Tambah Clone")
-                    }
-
-                    if (error.isNotBlank()) {
+                    item {
                         Text(
-                            error,
-                            color = MaterialTheme.colorScheme.error
+                            "MUSE AI",
+                            style = MaterialTheme.typography.headlineMedium
+                        )
+
+                        Spacer(Modifier.height(4.dp))
+
+                        Text(
+                            "Kelola semua profil clone dalam satu tempat.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
-                    HorizontalDivider()
-
-                    Text("Daftar Clone (${clones.size})")
-
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(clones, key = { it.id }) { clone ->
-                            Card(
-                                modifier = Modifier.fillMaxWidth()
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        clone.name,
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
+                                Text(
+                                    "Tambah Clone",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
 
-                                    Text(
-                                        clone.url,
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
+                                OutlinedTextField(
+                                    value = cloneName,
+                                    onValueChange = {
+                                        cloneName = it.take(MAX_NAME_LENGTH)
+                                    },
+                                    label = { Text("Nama clone") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true
+                                )
 
-                                    Button(
-                                        onClick = {
-                                            val intent = Intent(
-                                                this@MuseCloneActivity,
-                                                MuseWebActivity::class.java
-                                            ).apply {
-                                                putExtra("profile_id", clone.id)
-                                                putExtra("clone_name", clone.name)
-                                                putExtra("clone_url", clone.url)
+                                OutlinedTextField(
+                                    value = cloneUrl,
+                                    onValueChange = {
+                                        cloneUrl = it.take(MAX_URL_LENGTH)
+                                    },
+                                    label = { Text("URL Muse AI") },
+                                    placeholder = {
+                                        Text("https://example.com")
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true
+                                )
+
+                                Button(
+                                    onClick = {
+                                        val name = cloneName.trim()
+                                        val inputUrl = cloneUrl.trim()
+
+                                        when {
+                                            name.isBlank() -> {
+                                                error = "Nama clone wajib diisi."
                                             }
 
-                                            startActivity(intent)
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text("Buka Clone")
-                                    }
-
-                                    OutlinedButton(
-                                        onClick = {
-                                            val index = clones.indexOfFirst {
-                                                it.id == clone.id
+                                            inputUrl.isBlank() -> {
+                                                error = "URL wajib diisi."
                                             }
 
-                                            if (index >= 0) {
-                                                val removed = clones.removeAt(index)
+                                            clones.any {
+                                                it.name.equals(name, ignoreCase = true)
+                                            } -> {
+                                                error = "Nama clone sudah digunakan."
+                                            }
 
-                                                try {
-                                                    saveClones()
-                                                } catch (e: Exception) {
-                                                    clones.add(index, removed)
-                                                    error = "Gagal menghapus clone."
+                                            else -> {
+                                                val url = normalizeHttpsUrl(inputUrl)
+
+                                                if (url == null) {
+                                                    error = "URL tidak valid. Gunakan HTTPS."
+                                                } else {
+                                                    val newClone = MuseClone(
+                                                        id = "muse_" + UUID.randomUUID()
+                                                            .toString()
+                                                            .replace("-", ""),
+                                                        name = name,
+                                                        url = url
+                                                    )
+
+                                                    clones.add(newClone)
+
+                                                    try {
+                                                        saveClones()
+                                                        cloneName = ""
+                                                        cloneUrl = ""
+                                                        error = ""
+                                                    } catch (e: Exception) {
+                                                        clones.remove(newClone)
+                                                        error = e.message
+                                                            ?: "Gagal menyimpan clone."
+                                                    }
                                                 }
                                             }
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text("Hapus dari daftar")
-                                    }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Tambah Clone")
+                                }
+
+                                if (error.isNotBlank()) {
+                                    Text(
+                                        error,
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
                                 }
                             }
                         }
                     }
 
-                    OutlinedButton(
-                        onClick = { finish() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Kembali")
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "Daftar Clone",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+
+                            Text(
+                                "${clones.size} profil",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (clones.isEmpty()) {
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    "Belum ada clone. Tambahkan profil pertama di atas.",
+                                    modifier = Modifier.padding(16.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    items(clones, key = { it.id }) { clone ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(9.dp)
+                            ) {
+                                Text(
+                                    clone.name,
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+
+                                Text(
+                                    clone.url,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                Button(
+                                    onClick = {
+                                        val intent = Intent(
+                                            this@MuseCloneActivity,
+                                            MuseWebActivity::class.java
+                                        ).apply {
+                                            putExtra("profile_id", clone.id)
+                                            putExtra("clone_name", clone.name)
+                                            putExtra("clone_url", clone.url)
+                                        }
+
+                                        startActivity(intent)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Buka Clone")
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        val index = clones.indexOfFirst {
+                                            it.id == clone.id
+                                        }
+
+                                        if (index >= 0) {
+                                            val removed = clones.removeAt(index)
+
+                                            try {
+                                                saveClones()
+                                            } catch (e: Exception) {
+                                                clones.add(index, removed)
+                                                error = "Gagal menghapus clone."
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Hapus dari daftar")
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        OutlinedButton(
+                            onClick = { finish() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp)
+                        ) {
+                            Text("Kembali")
+                        }
                     }
                 }
             }
