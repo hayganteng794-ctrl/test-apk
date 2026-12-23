@@ -3,8 +3,11 @@ package id.ngewed.free
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -27,6 +30,9 @@ class MuseWebActivity : Activity() {
         private const val FILE_CHOOSER_REQUEST = 7401
     }
 
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -36,6 +42,8 @@ class MuseWebActivity : Activity() {
 
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+            fitsSystemWindows = true
         }
 
         if (!profileId.matches(Regex("[a-zA-Z0-9_-]{1,80}"))) {
@@ -52,12 +60,18 @@ class MuseWebActivity : Activity() {
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(12, 12, 12, 12)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(7), dp(10), dp(7))
+            setBackgroundColor(Color.WHITE)
+            elevation = dp(2).toFloat()
         }
 
         val title = TextView(this).apply {
             text = cloneName
-            textSize = 18f
+            textSize = 16f
+            setTextColor(Color.BLACK)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(
                 0,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -67,6 +81,7 @@ class MuseWebActivity : Activity() {
 
         val backButton = Button(this).apply {
             text = "Kembali"
+            isAllCaps = false
             setOnClickListener {
                 goBackOrFinish()
             }
@@ -74,7 +89,14 @@ class MuseWebActivity : Activity() {
 
         header.addView(title)
         header.addView(backButton)
-        layout.addView(header)
+
+        layout.addView(
+            header,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
 
         if (!WebViewFeature.isFeatureSupported(
                 WebViewFeature.MULTI_PROFILE
@@ -89,7 +111,6 @@ class MuseWebActivity : Activity() {
 
         try {
             val profileStore = ProfileStore.getInstance()
-
             profileStore.getOrCreateProfile(profileId)
 
             val browser = WebView(this)
@@ -107,6 +128,9 @@ class MuseWebActivity : Activity() {
                 javaScriptCanOpenWindowsAutomatically = false
                 setSupportMultipleWindows(false)
 
+                useWideViewPort = true
+                loadWithOverviewMode = false
+
                 mixedContentMode =
                     android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
             }
@@ -117,10 +141,10 @@ class MuseWebActivity : Activity() {
                     view: WebView,
                     request: WebResourceRequest
                 ): Boolean {
-                    val uri = request.url
-
-                    // Hanya izinkan navigasi HTTPS.
-                    return !uri.scheme.equals("https", ignoreCase = true)
+                    return !request.url.scheme.equals(
+                        "https",
+                        ignoreCase = true
+                    )
                 }
             }
 
@@ -165,7 +189,6 @@ class MuseWebActivity : Activity() {
             )
 
             setContentView(layout)
-
             browser.loadUrl(validUrl)
 
         } catch (e: Exception) {
@@ -211,20 +234,30 @@ class MuseWebActivity : Activity() {
     ) {
         val messageView = TextView(this).apply {
             text = message
-            textSize = 16f
-            setPadding(20, 30, 20, 20)
+            textSize = 15f
+            setPadding(dp(18), dp(22), dp(18), dp(16))
         }
 
         layout.addView(messageView)
 
         val backButton = Button(this).apply {
-            this.text = "Kembali"
+            text = "Kembali"
+            isAllCaps = false
             setOnClickListener {
                 finish()
             }
         }
 
-        layout.addView(backButton)
+        layout.addView(
+            backButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dp(18)
+            }
+        )
+
         setContentView(layout)
     }
 
