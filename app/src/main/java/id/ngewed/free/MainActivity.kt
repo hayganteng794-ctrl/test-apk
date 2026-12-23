@@ -1,3 +1,4 @@
+
 package id.ngewed.free
 
 import android.app.Activity
@@ -19,7 +20,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,12 +37,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
+import java.util.Date
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var wireGuard: WireGuardController
     private lateinit var multiStore: MultiVpnConfigStore
     private lateinit var secureStore: SecureConfigStore
+    private lateinit var vpnManager: VpnManagerStore
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,6 +52,7 @@ class MainActivity : ComponentActivity() {
         wireGuard = WireGuardController(this)
         multiStore = MultiVpnConfigStore(this)
         secureStore = SecureConfigStore(this)
+        vpnManager = VpnManagerStore(this)
 
         setContent {
             MaterialTheme {
@@ -163,6 +170,22 @@ class MainActivity : ComponentActivity() {
             mutableStateOf<String?>(null)
         }
 
+        var favoriteIds by remember {
+            mutableStateOf(vpnManager.getFavoriteIds())
+        }
+
+        var history by remember {
+            mutableStateOf(vpnManager.getHistory())
+        }
+
+        var showHistory by remember {
+            mutableStateOf(false)
+        }
+
+        var connectedAt by remember {
+            mutableLongStateOf(0L)
+        }
+
         var status by remember {
             mutableStateOf("DOWN")
         }
@@ -194,12 +217,15 @@ class MainActivity : ComponentActivity() {
 
             profiles = loaded
 
-            if (
-                selectedId == null ||
-                loaded.none { it.id == selectedId }
-            ) {
-                selectedId = loaded.firstOrNull()?.id
+            val savedId = vpnManager.getSelectedProfileId()
+
+            selectedId = when {
+                loaded.any { it.id == selectedId } -> selectedId
+                loaded.any { it.id == savedId } -> savedId
+                else -> loaded.firstOrNull()?.id
             }
+
+            favoriteIds = vpnManager.getFavoriteIds()
         }
 
         fun connectNow() {
@@ -227,10 +253,12 @@ class MainActivity : ComponentActivity() {
 
                     status = newState.toString()
 
-                    message = if (newState == Tunnel.State.UP) {
-                        "VPN berhasil dihubungkan."
+                    if (newState == Tunnel.State.UP) {
+                        connectedAt = System.currentTimeMillis()
+                        vpnManager.saveSelectedProfile(profile.id)
+                        message = "VPN berhasil dihubungkan."
                     } else {
-                        "VPN belum berhasil terhubung."
+                        message = "VPN belum berhasil terhubung."
                     }
 
                 } catch (e: Exception) {
@@ -344,6 +372,96 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        if (showHistory) {
+            AlertDialog(
+                onDismissRequest = {
+                    showHistory = false
+                },
+                title = {
+                    Text("Riwayat VPN")
+                },
+                text = {
+                    if (history.isEmpty()) {
+                        Text("Belum ada riwayat koneksi.")
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.heightIn(max = 350.dp)
+                        ) {
+                            items(
+                                items = history,
+                                key = {
+                                    "${it.profileId}_${it.connectedAt}"
+                                }
+                            ) { item ->
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        item.profileName,
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+
+                                    Text(
+                                        if (item.successful) {
+                                            "Berhasil"
+                                        } else {
+                                            "Gagal"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+
+                                    Text(
+                                        java.text.DateFormat
+                                            .getDateTimeInstance()
+                                            .format(Date(item.connectedAt)),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+
+                                    if (item.disconnectedAt > 0L) {
+                                        Text(
+                                            "Durasi: ${
+                                                ((item.disconnectedAt - item.connectedAt)
+                                                    .coerceAtLeast(0L) / 1000L)
+                                            } detik",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider()
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = history.isNotEmpty(),
+                        onClick = {
+                            if (vpnManager.clearHistory()) {
+                                history = emptyList()
+                            } else {
+                                message = "Gagal menghapus riwayat."
+                            }
+                        }
+                    ) {
+                        Text("Hapus Riwayat")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showHistory = false
+                        }
+                    ) {
+                        Text("Tutup")
+                    }
+                }
+            )
+        }
+
         if (showNameDialog) {
             AlertDialog(
                 onDismissRequest = {
@@ -399,6 +517,7 @@ class MainActivity : ComponentActivity() {
 
                                     refreshProfiles()
                                     selectedId = added.id
+                                    vpnManager.saveSelectedProfile(added.id)
 
                                     message = if (added.countryName != null) {
                                         "Server berhasil ditambahkan: ${added.countryName}."
@@ -457,6 +576,23 @@ class MainActivity : ComponentActivity() {
             Text("Status: $status")
             Text("Server tersimpan: ${profiles.size}")
 
+            OutlinedButton(
+                onClick = {
+                    history = vpnManager.getHistory()
+                    showHistory = true
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    Icons.Default.History,
+                    contentDescription = null
+                )
+
+                Spacer(Modifier.width(8.dp))
+
+                Text("Riwayat Koneksi (${history.size})")
+            }
+
             Button(
                 onClick = {
                     if (!busy) {
@@ -499,7 +635,11 @@ class MainActivity : ComponentActivity() {
                     .fillMaxWidth()
             ) {
                 items(
-                    items = profiles,
+                    items = profiles.sortedWith(
+                        compareByDescending<VpnProfile> {
+                            it.id in favoriteIds
+                        }
+                    ),
                     key = { it.id }
                 ) { profile ->
 
@@ -510,6 +650,7 @@ class MainActivity : ComponentActivity() {
                                 enabled = !busy && !connected
                             ) {
                                 selectedId = profile.id
+                                vpnManager.saveSelectedProfile(profile.id)
                                 message = "${profile.name} dipilih."
                             }
                             .padding(vertical = 10.dp),
@@ -521,6 +662,7 @@ class MainActivity : ComponentActivity() {
                             enabled = !busy && !connected,
                             onClick = {
                                 selectedId = profile.id
+                                vpnManager.saveSelectedProfile(profile.id)
                                 message = "${profile.name} dipilih."
                             }
                         )
@@ -568,8 +710,39 @@ class MainActivity : ComponentActivity() {
                             )
 
                             Text(
-                                "WireGuard",
+                                if (profile.id in favoriteIds) {
+                                    "WireGuard • Favorit"
+                                } else {
+                                    "WireGuard"
+                                },
                                 style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+
+                        IconButton(
+                            enabled = !busy && !connected,
+                            onClick = {
+                                try {
+                                    vpnManager.toggleFavorite(profile.id)
+                                    favoriteIds = vpnManager.getFavoriteIds()
+                                } catch (e: Exception) {
+                                    message = e.message
+                                        ?: "Gagal menyimpan favorit."
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (profile.id in favoriteIds) {
+                                    Icons.Default.Star
+                                } else {
+                                    Icons.Default.StarBorder
+                                },
+                                contentDescription = "Favorit",
+                                tint = if (profile.id in favoriteIds) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                             )
                         }
 
@@ -584,7 +757,12 @@ class MainActivity : ComponentActivity() {
                                             multiStore.removeProfile(profile.id)
                                         }
 
+                                        vpnManager.removeProfileData(profile.id)
                                         refreshProfiles()
+
+                                        favoriteIds = vpnManager.getFavoriteIds()
+                                        history = vpnManager.getHistory()
+
                                         message = "Server berhasil dihapus."
 
                                     } catch (e: Exception) {
@@ -652,6 +830,26 @@ class MainActivity : ComponentActivity() {
                                 }
 
                                 status = newState.toString()
+
+                                if (
+                                    newState == Tunnel.State.DOWN &&
+                                    connectedAt > 0L &&
+                                    selectedProfile != null
+                                ) {
+                                    val saved = vpnManager.addHistory(
+                                        profileId = selectedProfile.id,
+                                        profileName = selectedProfile.name,
+                                        connectedAt = connectedAt,
+                                        disconnectedAt = System.currentTimeMillis(),
+                                        successful = true
+                                    )
+
+                                    if (saved) {
+                                        history = vpnManager.getHistory()
+                                    }
+
+                                    connectedAt = 0L
+                                }
 
                                 message = if (newState == Tunnel.State.DOWN) {
                                     "VPN berhasil diputus."
