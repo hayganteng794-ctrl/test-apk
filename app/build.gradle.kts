@@ -13,8 +13,28 @@ android {
         applicationId = "id.ngewed.free"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = file("ngewed-release.jks")
+            storePassword = System.getenv("SIGNING_PASSWORD")
+            keyAlias = "ngewed"
+            keyPassword = System.getenv("SIGNING_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
+
+        getByName("debug") {
+            // Debug menggunakan signing bawaan Android Gradle.
+        }
     }
 
     compileOptions {
@@ -35,7 +55,7 @@ android {
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
 
-    // Android Compose
+    // Compose
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
@@ -45,15 +65,14 @@ dependencies {
     // Lifecycle
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
 
-    // WireGuard VPN
+    // WireGuard
     implementation("com.wireguard.android:tunnel:1.0.20260102")
 
-    // Muse AI Multi Clone - WebView
+    // WebView Muse AI
     implementation("androidx.webkit:webkit:1.9.0")
 
     // Java compatibility
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 
-    // Debug tools
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
