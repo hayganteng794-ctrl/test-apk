@@ -1,3 +1,4 @@
+
 package id.ngewed.free
 
 import android.content.Context
@@ -9,9 +10,13 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,37 +44,50 @@ class MuseCloneActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         loadClones()
 
         setContent {
             MaterialTheme {
-                var cloneName by remember { mutableStateOf("") }
-                var cloneUrl by remember { mutableStateOf("") }
-                var error by remember { mutableStateOf("") }
+                var cloneName by rememberSaveable {
+                    mutableStateOf("")
+                }
+
+                var cloneUrl by rememberSaveable {
+                    mutableStateOf("")
+                }
+
+                var error by rememberSaveable {
+                    mutableStateOf("")
+                }
 
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.safeDrawing),
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .imePadding(),
                     contentPadding = PaddingValues(
-                        horizontal = 16.dp,
-                        vertical = 14.dp
+                        horizontal = 14.dp,
+                        vertical = 10.dp
                     ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+
                     item {
-                        Text(
-                            "MUSE AI",
-                            style = MaterialTheme.typography.headlineMedium
-                        )
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = "MUSE AI",
+                                style = MaterialTheme.typography.headlineSmall
+                            )
 
-                        Spacer(Modifier.height(4.dp))
-
-                        Text(
-                            "Kelola semua profil clone dalam satu tempat.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                            Text(
+                                text = "Kelola semua profil clone dalam satu tempat.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
                     item {
@@ -79,11 +97,11 @@ class MuseCloneActivity : ComponentActivity() {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    "Tambah Clone",
+                                    text = "Tambah Clone",
                                     style = MaterialTheme.typography.titleMedium
                                 )
 
@@ -94,7 +112,10 @@ class MuseCloneActivity : ComponentActivity() {
                                     },
                                     label = { Text("Nama clone") },
                                     modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(
+                                        imeAction = ImeAction.Next
+                                    )
                                 )
 
                                 OutlinedTextField(
@@ -107,7 +128,11 @@ class MuseCloneActivity : ComponentActivity() {
                                         Text("https://example.com")
                                     },
                                     modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Uri,
+                                        imeAction = ImeAction.Done
+                                    )
                                 )
 
                                 Button(
@@ -160,14 +185,16 @@ class MuseCloneActivity : ComponentActivity() {
                                             }
                                         }
                                     },
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 44.dp)
                                 ) {
                                     Text("Tambah Clone")
                                 }
 
                                 if (error.isNotBlank()) {
                                     Text(
-                                        error,
+                                        text = error,
                                         color = MaterialTheme.colorScheme.error,
                                         style = MaterialTheme.typography.bodySmall
                                     )
@@ -178,16 +205,18 @@ class MuseCloneActivity : ComponentActivity() {
 
                     item {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                "Daftar Clone",
+                                text = "Daftar Clone",
                                 style = MaterialTheme.typography.titleMedium
                             )
 
                             Text(
-                                "${clones.size} profil",
+                                text = "${clones.size} profil",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -200,31 +229,36 @@ class MuseCloneActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    "Belum ada clone. Tambahkan profil pertama di atas.",
-                                    modifier = Modifier.padding(16.dp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = "Belum ada clone. Tambahkan profil pertama di atas.",
+                                    modifier = Modifier.padding(14.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyMedium
                                 )
                             }
                         }
                     }
 
-                    items(clones, key = { it.id }) { clone ->
+                    items(
+                        items = clones,
+                        key = { it.id }
+                    ) { clone ->
+
                         Card(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(9.dp)
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
                                 Text(
-                                    clone.name,
+                                    text = clone.name,
                                     style = MaterialTheme.typography.titleMedium
                                 )
 
                                 Text(
-                                    clone.url,
+                                    text = clone.url,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -242,7 +276,9 @@ class MuseCloneActivity : ComponentActivity() {
 
                                         startActivity(intent)
                                     },
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 42.dp)
                                 ) {
                                     Text("Buka Clone")
                                 }
@@ -264,7 +300,9 @@ class MuseCloneActivity : ComponentActivity() {
                                             }
                                         }
                                     },
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 40.dp)
                                 ) {
                                     Text("Hapus dari daftar")
                                 }
@@ -278,6 +316,7 @@ class MuseCloneActivity : ComponentActivity() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 8.dp)
+                                .heightIn(min = 42.dp)
                         ) {
                             Text("Kembali")
                         }
