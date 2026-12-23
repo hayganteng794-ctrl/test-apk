@@ -1,9 +1,11 @@
+
 package id.ngewed.free
 
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -27,10 +29,12 @@ class MuseWebActivity : Activity() {
 
     companion object {
         private const val FILE_CHOOSER_REQUEST = 7401
+        private const val MAX_URL_LENGTH = 2048
     }
 
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,24 +57,28 @@ class MuseWebActivity : Activity() {
         val validUrl = normalizeHttpsUrl(cloneUrl)
 
         if (validUrl == null) {
-            showMessage(layout, "Alamat website tidak valid. Gunakan HTTPS.")
+            showMessage(
+                layout,
+                "Alamat website tidak valid. Gunakan HTTPS."
+            )
             return
         }
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(7), dp(10), dp(7))
+            setPadding(dp(12), dp(4), dp(8), dp(4))
             setBackgroundColor(Color.WHITE)
             elevation = dp(2).toFloat()
         }
 
         val title = TextView(this).apply {
             text = cloneName
-            textSize = 16f
+            textSize = 15f
             setTextColor(Color.BLACK)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
+
             layoutParams = LinearLayout.LayoutParams(
                 0,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -93,11 +101,12 @@ class MuseWebActivity : Activity() {
             header,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
+                dp(52)
             )
         )
 
-        if (!WebViewFeature.isFeatureSupported(
+        if (
+            !WebViewFeature.isFeatureSupported(
                 WebViewFeature.MULTI_PROFILE
             )
         ) {
@@ -109,6 +118,8 @@ class MuseWebActivity : Activity() {
         }
 
         try {
+            // Gunakan profil permanen agar setiap clone memiliki
+            // cookie dan sesi login masing-masing.
             val profileStore = ProfileStore.getInstance()
             profileStore.getOrCreateProfile(profileId)
 
@@ -116,10 +127,21 @@ class MuseWebActivity : Activity() {
 
             WebViewCompat.setProfile(browser, profileId)
 
+            // Prioritas renderer disesuaikan agar renderer yang
+            // tidak terlihat dapat dilepas saat sistem kekurangan RAM.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                browser.setRendererPriorityPolicy(
+                    WebView.RENDERER_PRIORITY_BOUND,
+                    true
+                )
+            }
+
             browser.settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
+
                 loadsImagesAutomatically = true
+                cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
 
                 allowFileAccess = false
                 allowContentAccess = true
@@ -128,11 +150,18 @@ class MuseWebActivity : Activity() {
                 setSupportMultipleWindows(false)
 
                 useWideViewPort = true
-                loadWithOverviewMode = false
+                loadWithOverviewMode = true
 
                 mixedContentMode =
                     android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+
+                mediaPlaybackRequiresUserGesture = true
+
+                textZoom = 100
             }
+
+            browser.isVerticalScrollBarEnabled = false
+            browser.isHorizontalScrollBarEnabled = false
 
             browser.webViewClient = object : WebViewClient() {
 
@@ -168,7 +197,7 @@ class MuseWebActivity : Activity() {
                         )
 
                         true
-                    } catch (e: Exception) {
+                    } catch (_: Exception) {
                         fileChooserCallback?.onReceiveValue(null)
                         fileChooserCallback = null
                         false
@@ -188,24 +217,31 @@ class MuseWebActivity : Activity() {
             )
 
             setContentView(layout)
+
             browser.loadUrl(validUrl)
 
         } catch (e: Exception) {
+            releaseWebView()
+
             showMessage(
                 layout,
-                "Gagal membuka clone: ${e.message ?: "Kesalahan tidak diketahui"}"
+                "Gagal membuka clone: ${
+                    e.message ?: "Kesalahan tidak diketahui"
+                }"
             )
         }
     }
 
     private fun normalizeHttpsUrl(input: String): String? {
-        if (input.isBlank() || input.length > 2048) {
+        if (input.isBlank() || input.length > MAX_URL_LENGTH) {
             return null
         }
 
-        if (input.any {
-            it.isWhitespace() || it.isISOControl()
-        }) {
+        if (
+            input.any {
+                it.isWhitespace() || it.isISOControl()
+            }
+        ) {
             return null
         }
 
@@ -233,7 +269,8 @@ class MuseWebActivity : Activity() {
     ) {
         val messageView = TextView(this).apply {
             text = message
-            textSize = 15f
+            textSize = 14f
+            setTextColor(Color.BLACK)
             setPadding(dp(18), dp(22), dp(18), dp(16))
         }
 
@@ -267,6 +304,27 @@ class MuseWebActivity : Activity() {
             browser.goBack()
         } else {
             finish()
+        }
+    }
+
+    private fun releaseWebView() {
+        fileChooserCallback?.onReceiveValue(null)
+        fileChooserCallback = null
+
+        val browser = webView
+        webView = null
+
+        browser?.apply {
+            stopLoading()
+            onPause()
+
+            webChromeClient = null
+            webViewClient = WebViewClient()
+
+            (parent as? ViewGroup)?.removeView(this)
+
+            removeAllViews()
+            destroy()
         }
     }
 
@@ -311,19 +369,7 @@ class MuseWebActivity : Activity() {
     }
 
     override fun onDestroy() {
-        fileChooserCallback?.onReceiveValue(null)
-        fileChooserCallback = null
-
-        webView?.apply {
-            stopLoading()
-            webChromeClient = null
-            webViewClient = WebViewClient()
-            removeAllViews()
-            destroy()
-        }
-
-        webView = null
-
+        releaseWebView()
         super.onDestroy()
     }
 }
