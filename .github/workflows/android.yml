@@ -7,6 +7,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ngewed-release-build
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,82 +30,101 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.9
-
-      - name: Validate signing password
+      - name: Check signing password
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
-          if [ -z "$SIGNING_PASSWORD" ] || [ "${#SIGNING_PASSWORD}" -lt 12 ]; then
-            echo "SIGNING_PASSWORD belum tersedia atau terlalu pendek."
+          if [ -z "$SIGNING_PASSWORD" ]; then
+            echo "SIGNING_PASSWORD belum dibuat di GitHub Secrets."
             exit 1
           fi
 
-      - name: Generate permanent signing key if missing
+          if [ "${#SIGNING_PASSWORD}" -lt 12 ]; then
+            echo "SIGNING_PASSWORD minimal 12 karakter."
+            exit 1
+          fi
+
+      - name: Restore or create permanent signing key
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
           mkdir -p signing
 
-          if [ ! -f signing/ngewed-release.jks.enc ]; then
+          if [ -f signing/ngewed-release.jks.enc ]; then
+            echo "Memulihkan signing key yang sudah ada."
+
+            openssl enc -d -aes-256-cbc \
+              -pbkdf2 -iter 200000 \
+              -in signing/ngewed-release.jks.enc \
+              -out app/ngewed-release.jks \
+              -pass env:SIGNING_PASSWORD
+          else
+            echo "Membuat signing key permanen pertama kali."
+
             keytool -genkeypair -noprompt \
-              -keystore ngewed-release.jks \
+              -keystore app/ngewed-release.jks \
               -alias ngewed \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
               -storepass "$SIGNING_PASSWORD" \
               -keypass "$SIGNING_PASSWORD" \
-              -dname "CN=NGEWED FREE, OU=Release, O=NGEWED, L=Medan, ST=North Sumatra, C=ID"
+              -dname "CN=NGEWED FREE, OU=Release, O=NGEWED, C=ID"
 
-            openssl enc -aes-256-cbc -salt -pbkdf2 \
-              -in ngewed-release.jks \
+            openssl enc -aes-256-cbc -salt \
+              -pbkdf2 -iter 200000 \
+              -in app/ngewed-release.jks \
               -out signing/ngewed-release.jks.enc \
               -pass env:SIGNING_PASSWORD
 
-            rm -f ngewed-release.jks
+            rm app/ngewed-release.jks
 
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
             git add signing/ngewed-release.jks.enc
-            git commit -m "Add encrypted permanent release signing key"
-            git push origin HEAD:${GITHUB_REF_NAME}
-          else
-            echo "Permanent signing key already exists."
+            git commit -m "Save encrypted NGEWED release signing key"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
-      - name: Restore signing key
+          keytool -list \
+            -keystore app/ngewed-release.jks \
+            -storepass "$SIGNING_PASSWORD" \
+            -alias ngewed
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build signed release APK
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
-          openssl enc -d -aes-256-cbc -pbkdf2 \
-            -in signing/ngewed-release.jks.enc \
-            -out app/ngewed-release.jks \
-            -pass env:SIGNING_PASSWORD
+          gradle :app:assembleRelease
 
-      - name: Build signed Release APK
-        env:
-          RELEASE_STORE_FILE: ngewed-release.jks
-          KEYSTORE_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
-          KEY_ALIAS: ngewed
-          KEY_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+      - name: Verify APK
         run: |
-          gradle :app:assembleRelease --stacktrace
+          APK="app/build/outputs/apk/release/app-release.apk"
 
-      - name: Upload Release APK
+          if [ ! -f "$APK" ]; then
+            echo "APK Release tidak ditemukan."
+            exit 1
+          fi
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+
+          if [ -z "$APKSIGNER" ]; then
+            echo "apksigner tidak ditemukan."
+            exit 1
+          fi
+
+          "$APKSIGNER" verify --verbose "$APK"
+
+      - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
           name: NGEWED-FREE-Release
-          path: app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
-
-      - name: Remove temporary signing key
-        if: always()
-        run: |
-          rm -f app/ngewed-release.jks
-          rm -f ngewed-release.jks
