@@ -1,3 +1,4 @@
+
 package id.ngewed.free
 
 import android.app.Activity
@@ -44,14 +45,18 @@ class MainActivity : ComponentActivity() {
     private lateinit var multiStore: MultiVpnConfigStore
     private lateinit var secureStore: SecureConfigStore
     private lateinit var vpnManager: VpnManagerStore
+    private lateinit var autoReconnectManager: VpnAutoReconnectManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        wireGuard = WireGuardController(this)
-        multiStore = MultiVpnConfigStore(this)
+        val app = application as NgewedApplication
+
+        wireGuard = app.wireGuardController
+        multiStore = app.multiVpnStore
         secureStore = SecureConfigStore(this)
-        vpnManager = VpnManagerStore(this)
+        vpnManager = app.vpnManagerStore
+        autoReconnectManager = app.autoReconnectManager
 
         setContent {
             MaterialTheme {
@@ -193,6 +198,10 @@ class MainActivity : ComponentActivity() {
             mutableStateOf(false)
         }
 
+        var autoReconnect by remember {
+            mutableStateOf(autoReconnectManager.isEnabled())
+        }
+
         var message by remember {
             mutableStateOf("")
         }
@@ -238,6 +247,8 @@ class MainActivity : ComponentActivity() {
             }
 
             if (busy) return
+
+            autoReconnectManager.onUserRequestedConnect()
 
             busy = true
             message = "Menghubungkan VPN..."
@@ -575,10 +586,64 @@ class MainActivity : ComponentActivity() {
             Text("Status: $status")
             Text("Server tersimpan: ${profiles.size}")
 
-            // Statistik trafik VPN
             VpnTrafficCard(
                 controller = wireGuard,
                 connected = connected
+            )
+
+            Card(
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            "Auto Reconnect",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+
+                        Text(
+                            "Coba sambungkan kembali jika VPN terputus.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+
+                    Switch(
+                        checked = autoReconnect,
+                        onCheckedChange = { enabled ->
+                            if (enabled) {
+                                autoReconnectManager.onUserRequestedConnect()
+                            }
+
+                            val saved =
+                                autoReconnectManager.setEnabled(enabled)
+
+                            if (saved) {
+                                autoReconnect = enabled
+                                message = if (enabled) {
+                                    "Auto Reconnect diaktifkan."
+                                } else {
+                                    "Auto Reconnect dinonaktifkan."
+                                }
+                            } else {
+                                message =
+                                    "Gagal menyimpan pengaturan Auto Reconnect."
+                            }
+                        }
+                    )
+                }
+            }
+
+            Text(
+                "Pemulihan setelah aplikasi dihentikan memerlukan Always-on VPN dari pengaturan Android.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             OutlinedButton(
@@ -835,6 +900,10 @@ class MainActivity : ComponentActivity() {
                                 }
 
                                 status = newState.toString()
+
+                                if (newState == Tunnel.State.DOWN) {
+                                    autoReconnectManager.onUserDisconnected()
+                                }
 
                                 if (
                                     newState == Tunnel.State.DOWN &&
