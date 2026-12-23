@@ -1,5 +1,5 @@
-
-name: Build NGEWED FREE APK
+- name: Build debug APK
+  run: gradle :app:assembleDebug --stacktrace --info
 
 on:
   workflow_dispatch:
