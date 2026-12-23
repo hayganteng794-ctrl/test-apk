@@ -1,4 +1,3 @@
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -70,6 +69,9 @@ dependencies {
 
     // WebView Muse AI
     implementation("androidx.webkit:webkit:1.9.0")
+
+    // Gambar bendera negara VPN
+    implementation("io.coil-kt:coil-compose:2.7.0")
 
     // Java compatibility
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
