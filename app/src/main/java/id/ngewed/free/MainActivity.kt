@@ -1,3 +1,4 @@
+
 package id.ngewed.free
 
 import android.app.Activity
@@ -101,8 +102,7 @@ class MainActivity : ComponentActivity() {
                 state = pagerState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
-                beyondViewportPageCount = 1
+                    .padding(padding)
             ) { page ->
                 when (page) {
                     0 -> CloneScreen()
