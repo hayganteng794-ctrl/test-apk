@@ -48,27 +48,24 @@ class MainActivity : ComponentActivity() {
         ) { uri ->
             if (uri != null) {
                 try {
-                    contentResolver.openInputStream(uri)
+                    val imported = contentResolver
+                        .openInputStream(uri)
                         ?.bufferedReader()
-                        ?.use {
-                            configText = it.readText()
-                        }
+                        ?.use { it.readText() }
+                        ?: error("File konfigurasi tidak dapat dibaca.")
 
-                    wireGuard.loadConfig(configText)
+                    wireGuard.loadConfig(imported)
 
-                    configName =
-                        uri.lastPathSegment
-                            ?.substringAfterLast('/')
-                            ?: "WireGuard.conf"
+                    configText = imported
+                    configName = uri.lastPathSegment
+                        ?.substringAfterLast('/')
+                        ?: "WireGuard.conf"
 
                     secureStore.save(configText, configName)
 
-                    status =
-                        "Konfigurasi siap digunakan dan disimpan terenkripsi"
+                    status = "Konfigurasi berhasil diimpor"
 
                 } catch (e: Exception) {
-                    configText = ""
-                    configName = "Konfigurasi tidak valid"
                     status = e.message ?: "Gagal membaca konfigurasi"
                 }
             }
@@ -88,22 +85,57 @@ class MainActivity : ComponentActivity() {
                 status = "Konfigurasi tersimpan siap digunakan"
             }
         } catch (_: Exception) {
-            status =
-                "Konfigurasi tersimpan tidak dapat dibuka; impor ulang file .conf"
+            status = "Konfigurasi tidak dapat dibuka. Silakan impor ulang."
         }
 
         setContent {
             MaterialTheme {
-                Surface(
+                var selectedTab by remember {
+                    mutableIntStateOf(0)
+                }
+
+                Scaffold(
                     modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
+
+                    bottomBar = {
+                        NavigationBar {
+
+                            NavigationBarItem(
+                                selected = selectedTab == 0,
+                                onClick = { selectedTab = 0 },
+                                icon = {
+                                    Text(
+                                        "🗂️",
+                                        style = MaterialTheme.typography.titleLarge
+                                    )
+                                },
+                                label = null
+                            )
+
+                            NavigationBarItem(
+                                selected = selectedTab == 1,
+                                onClick = { selectedTab = 1 },
+                                icon = {
+                                    Text(
+                                        "🛡️",
+                                        style = MaterialTheme.typography.titleLarge
+                                    )
+                                },
+                                label = null
+                            )
+                        }
+                    }
+                ) { innerPadding ->
+
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
+                            .padding(innerPadding)
                             .verticalScroll(rememberScrollState())
                             .padding(22.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
+
+                        verticalArrangement =
+                            Arrangement.spacedBy(18.dp)
                     ) {
 
                         Text(
@@ -112,132 +144,134 @@ class MainActivity : ComponentActivity() {
                         )
 
                         Text(
-                            "VPN pribadi • Tanpa VIP • Tanpa biaya aktivasi"
+                            "Clone AI & VPN pribadi"
                         )
 
                         HorizontalDivider()
 
-                        // MUSE AI MULTI CLONE
-                        Text(
-                            "MUSE AI",
-                            style = MaterialTheme.typography.titleLarge
-                        )
+                        if (selectedTab == 0) {
 
-                        Card(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(18.dp),
-                                verticalArrangement =
-                                    Arrangement.spacedBy(10.dp)
+                            Text(
+                                "MUSE AI",
+                                style = MaterialTheme.typography.titleLarge
+                            )
+
+                            Card(
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    "Muse AI Multi Clone",
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-
-                                Text(
-                                    "Kelola beberapa profil Muse AI dengan sesi login terpisah."
-                                )
-
-                                Button(
-                                    onClick = {
-                                        startActivity(
-                                            Intent(
-                                                this@MainActivity,
-                                                MuseCloneActivity::class.java
-                                            )
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
+                                Column(
+                                    modifier = Modifier.padding(18.dp),
+                                    verticalArrangement =
+                                        Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text("Buka Muse AI Multi Clone")
-                                }
-                            }
-                        }
 
-                        HorizontalDivider()
-
-                        // WIREGUARD VPN
-                        Text(
-                            "WIREGUARD VPN",
-                            style = MaterialTheme.typography.titleLarge
-                        )
-
-                        Card(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(18.dp),
-                                verticalArrangement =
-                                    Arrangement.spacedBy(10.dp)
-                            ) {
-                                Text(
-                                    configName,
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-
-                                Text(
-                                    status,
-                                    color =
-                                        if (status.contains("Aktif"))
-                                            MaterialTheme.colorScheme.primary
-                                        else
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                Button(
-                                    onClick = {
-                                        importConfig.launch(
-                                            arrayOf(
-                                                "text/*",
-                                                "application/octet-stream"
-                                            )
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Import WireGuard (.conf)")
-                                }
-
-                                Button(
-                                    onClick = { requestConnect() },
-                                    enabled =
-                                        configText.isNotBlank() && !busy,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
                                     Text(
-                                        if (busy) "Memproses..."
-                                        else "Connect"
+                                        "Muse AI Multi Clone",
+                                        style = MaterialTheme.typography.titleMedium
                                     )
-                                }
 
-                                OutlinedButton(
-                                    onClick = { disconnectNow() },
-                                    enabled = !busy,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Disconnect")
+                                    Text(
+                                        "Kelola beberapa profil Muse AI " +
+                                        "dengan sesi login terpisah."
+                                    )
+
+                                    Button(
+                                        onClick = {
+                                            startActivity(
+                                                Intent(
+                                                    this@MainActivity,
+                                                    MuseCloneActivity::class.java
+                                                )
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Buka Muse AI Multi Clone")
+                                    }
                                 }
                             }
+
+                        } else {
+
+                            Text(
+                                "MULTI VPN",
+                                style = MaterialTheme.typography.titleLarge
+                            )
+
+                            Card(
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(18.dp),
+                                    verticalArrangement =
+                                        Arrangement.spacedBy(10.dp)
+                                ) {
+
+                                    Text(
+                                        configName,
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+
+                                    Text(
+                                        status,
+                                        color =
+                                            if (status.contains("Aktif"))
+                                                MaterialTheme.colorScheme.primary
+                                            else
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+
+                                    Button(
+                                        onClick = {
+                                            importConfig.launch(
+                                                arrayOf(
+                                                    "text/*",
+                                                    "application/octet-stream"
+                                                )
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Import WireGuard (.conf)")
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            requestConnect()
+                                        },
+                                        enabled =
+                                            configText.isNotBlank() && !busy,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            if (busy) "Memproses..."
+                                            else "Connect"
+                                        )
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            disconnectNow()
+                                        },
+                                        enabled = !busy,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Disconnect")
+                                    }
+                                }
+                            }
+
+                            Text(
+                                "Informasi VPN",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+
+                            Text(
+                                "Impor konfigurasi WireGuard dari Proton VPN. " +
+                                "Pemilihan server dan negara mengikuti " +
+                                "konfigurasi yang tersedia dari penyedia VPN."
+                            )
                         }
-
-                        Text(
-                            "Catatan",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-
-                        Text(
-                            "Impor file konfigurasi dari Proton VPN. " +
-                            "Aplikasi ini menjalankan mesin WireGuard " +
-                            "langsung di dalam NGEWED FREE."
-                        )
-
-                        Text(
-                            "Server Proton VPN, kuota, dan ketersediaannya " +
-                            "tetap mengikuti ketentuan paket Proton Free.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
                     }
                 }
             }
@@ -277,7 +311,7 @@ class MainActivity : ComponentActivity() {
 
             } catch (e: Exception) {
                 status =
-                    "Gagal: ${e.message ?: "periksa konfigurasi dan jaringan"}"
+                    "Gagal: ${e.message ?: "Periksa konfigurasi dan jaringan"}"
             } finally {
                 busy = false
             }
