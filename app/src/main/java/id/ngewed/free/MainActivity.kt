@@ -1,3 +1,4 @@
+
 package id.ngewed.free
 
 import android.app.Activity
@@ -74,14 +75,18 @@ class MainActivity : ComponentActivity() {
         val pagerState = rememberPagerState(pageCount = { 2 })
         val scope = rememberCoroutineScope()
 
+        // Baca setting di dalam context Compose, bukan di dalam onClick.
+        val reduceAnimations = NgewedShouldReduceAnimations()
+
         Scaffold(
             bottomBar = {
                 NavigationBar {
+
                     NavigationBarItem(
                         selected = pagerState.currentPage == 0,
                         onClick = {
                             scope.launch {
-                                if (NgewedShouldReduceAnimations()) {
+                                if (reduceAnimations) {
                                     pagerState.scrollToPage(0)
                                 } else {
                                     pagerState.animateScrollToPage(0)
@@ -101,7 +106,7 @@ class MainActivity : ComponentActivity() {
                         selected = pagerState.currentPage == 1,
                         onClick = {
                             scope.launch {
-                                if (NgewedShouldReduceAnimations()) {
+                                if (reduceAnimations) {
                                     pagerState.scrollToPage(1)
                                 } else {
                                     pagerState.animateScrollToPage(1)
@@ -290,7 +295,6 @@ class MainActivity : ComponentActivity() {
                         connectedAt = System.currentTimeMillis()
                         vpnManager.saveSelectedProfile(profile.id)
 
-                        // Tandai bahwa koneksi berhasil dibuat.
                         autoReconnectManager.onConnectionEstablished()
 
                         message = "VPN berhasil dihubungkan."
@@ -409,7 +413,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Pantau status WireGuard agar perubahan dari Android ikut terlihat.
+        // Pantau status WireGuard.
         LaunchedEffect(Unit) {
             while (true) {
                 delay(1500)
