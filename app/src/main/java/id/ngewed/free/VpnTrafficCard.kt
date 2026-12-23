@@ -115,102 +115,113 @@ fun VpnTrafficCard(
         }
     }
 
-    Card(
+    Column(
         modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        )
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant
+            )
         ) {
-            Text(
-                "STATISTIK TRAFIK VPN",
-                style = MaterialTheme.typography.titleSmall
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column {
-                    Text(
-                        "Download",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        if (connected) {
-                            "${formatTraffic(downloadSpeed)}/s"
-                        } else {
-                            "0 B/s"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
+                Text(
+                    "STATISTIK TRAFIK VPN",
+                    style = MaterialTheme.typography.titleSmall
+                )
 
-                Column {
-                    Text(
-                        "Upload",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        if (connected) {
-                            "${formatTraffic(uploadSpeed)}/s"
-                        } else {
-                            "0 B/s"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.tertiary
-                    )
-                }
-            }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            "Download",
+                            style = MaterialTheme.typography.bodySmall
+                        )
 
-            Text(
-                "Total diterima: ${
-                    if (statsAvailable) formatTraffic(receivedTotal)
-                    else "—"
-                }",
-                style = MaterialTheme.typography.bodySmall
-            )
+                        Text(
+                            if (connected) {
+                                "${formatTraffic(downloadSpeed)}/s"
+                            } else {
+                                "0 B/s"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
 
-            Text(
-                "Total dikirim: ${
-                    if (statsAvailable) formatTraffic(sentTotal)
-                    else "—"
-                }",
-                style = MaterialTheme.typography.bodySmall
-            )
+                    Column {
+                        Text(
+                            "Upload",
+                            style = MaterialTheme.typography.bodySmall
+                        )
 
-            val handshakeText = when {
-                !connected -> "Tidak terhubung"
-                handshake <= 0L -> "Belum ada handshake"
-                else -> {
-                    val age = (
-                        System.currentTimeMillis() - handshake
-                    ).coerceAtLeast(0L) / 1000L
-
-                    when {
-                        age < 60L -> "$age detik yang lalu"
-                        age < 3600L -> "${age / 60L} menit yang lalu"
-                        else -> "${age / 3600L} jam yang lalu"
+                        Text(
+                            if (connected) {
+                                "${formatTraffic(uploadSpeed)}/s"
+                            } else {
+                                "0 B/s"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
                     }
                 }
-            }
 
-            Text(
-                "Handshake terakhir: $handshakeText",
-                style = MaterialTheme.typography.bodySmall
-            )
-
-            if (connected && !statsAvailable) {
                 Text(
-                    "Statistik belum tersedia.",
-                    style = MaterialTheme.typography.labelSmall
+                    "Total diterima: ${
+                        if (statsAvailable) formatTraffic(receivedTotal)
+                        else "—"
+                    }",
+                    style = MaterialTheme.typography.bodySmall
                 )
+
+                Text(
+                    "Total dikirim: ${
+                        if (statsAvailable) formatTraffic(sentTotal)
+                        else "—"
+                    }",
+                    style = MaterialTheme.typography.bodySmall
+                )
+
+                val handshakeText = when {
+                    !connected -> "Tidak terhubung"
+                    handshake <= 0L -> "Belum ada handshake"
+                    else -> {
+                        val age = (
+                            System.currentTimeMillis() - handshake
+                        ).coerceAtLeast(0L) / 1000L
+
+                        when {
+                            age < 60L -> "$age detik yang lalu"
+                            age < 3600L -> "${age / 60L} menit yang lalu"
+                            else -> "${age / 3600L} jam yang lalu"
+                        }
+                    }
+                }
+
+                Text(
+                    "Handshake terakhir: $handshakeText",
+                    style = MaterialTheme.typography.bodySmall
+                )
+
+                if (connected && !statsAvailable) {
+                    Text(
+                        "Statistik belum tersedia.",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
             }
         }
+
+        VpnLatencyCard(
+            connected = connected
+        )
     }
 }
 
