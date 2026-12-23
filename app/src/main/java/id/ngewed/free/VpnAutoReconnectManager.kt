@@ -1,3 +1,4 @@
+
 package id.ngewed.free
 
 import android.content.Context
@@ -19,9 +20,17 @@ class VpnAutoReconnectManager(
         private const val PREFS_NAME = "ngewed_auto_reconnect"
         private const val KEY_ENABLED = "enabled"
         private const val KEY_USER_DISCONNECTED = "user_disconnected"
+        private const val KEY_CONNECTION_WANTED = "connection_wanted"
+
         private const val MONITOR_INTERVAL = 15_000L
+
         private val RETRY_DELAYS = longArrayOf(
-            2_000L, 4_000L, 8_000L, 16_000L, 30_000L, 60_000L
+            2_000L,
+            4_000L,
+            8_000L,
+            16_000L,
+            30_000L,
+            60_000L
         )
     }
 
@@ -48,6 +57,10 @@ class VpnAutoReconnectManager(
         preferences.getBoolean(KEY_USER_DISCONNECTED, false)
     )
 
+    private val connectionWanted = AtomicBoolean(
+        preferences.getBoolean(KEY_CONNECTION_WANTED, false)
+    )
+
     private val reconnectRunnable = Runnable {
         attemptReconnect()
     }
@@ -56,7 +69,10 @@ class VpnAutoReconnectManager(
         override fun run() {
             if (!enabled.get()) return
 
-            if (!userDisconnected.get()) {
+            if (
+                connectionWanted.get() &&
+                !userDisconnected.get()
+            ) {
                 attemptReconnect()
             }
 
@@ -68,14 +84,19 @@ class VpnAutoReconnectManager(
         ConnectivityManager.NetworkCallback() {
 
         override fun onAvailable(network: Network) {
-            if (!enabled.get() || userDisconnected.get()) return
+            if (
+                !enabled.get() ||
+                !connectionWanted.get() ||
+                userDisconnected.get()
+            ) {
+                return
+            }
 
             retryCount.set(0)
             scheduleReconnect(1_000L)
         }
 
         override fun onLost(network: Network) {
-            // Jangan memutus tunnel saat jaringan berpindah.
             // WireGuard menangani perpindahan jaringan sendiri.
         }
     }
@@ -118,6 +139,7 @@ class VpnAutoReconnectManager(
             } catch (e: Exception) {
                 registered.set(false)
                 enabled.set(false)
+
                 throw IllegalStateException(
                     "Gagal memantau jaringan: ${e.message}",
                     e
@@ -126,9 +148,13 @@ class VpnAutoReconnectManager(
         }
 
         handler.removeCallbacks(monitorRunnable)
-        handler.postDelayed(monitorRunnable, MONITOR_INTERVAL)
+        handler.postDelayed(
+            monitorRunnable,
+            MONITOR_INTERVAL
+        )
 
         if (
+            connectionWanted.get() &&
             !userDisconnected.get() &&
             connectivityManager.activeNetwork != null
         ) {
@@ -145,7 +171,9 @@ class VpnAutoReconnectManager(
 
         if (registered.compareAndSet(true, false)) {
             try {
-                connectivityManager.unregisterNetworkCallback(callback)
+                connectivityManager.unregisterNetworkCallback(
+                    callback
+                )
             } catch (_: Exception) {
                 // Callback mungkin sudah dilepas sistem.
             }
@@ -153,22 +181,8 @@ class VpnAutoReconnectManager(
     }
 
     /**
-     * Dipanggil ketika pengguna menekan tombol Disconnect.
-     * Mencegah monitor menyambungkan VPN kembali.
-     */
-    fun onUserDisconnected() {
-        userDisconnected.set(true)
-
-        preferences.edit()
-            .putBoolean(KEY_USER_DISCONNECTED, true)
-            .apply()
-
-        handler.removeCallbacks(reconnectRunnable)
-        retryCount.set(0)
-    }
-
-    /**
-     * Dipanggil ketika pengguna meminta koneksi secara manual.
+     * Dipanggil ketika pengguna menekan Connect.
+     * Belum mengaktifkan retry sampai koneksi berhasil.
      */
     fun onUserRequestedConnect() {
         userDisconnected.set(false)
@@ -181,15 +195,48 @@ class VpnAutoReconnectManager(
     }
 
     /**
+     * Panggil hanya setelah WireGuard berhasil masuk status UP.
+     */
+    fun onConnectionEstablished() {
+        userDisconnected.set(false)
+        connectionWanted.set(true)
+
+        preferences.edit()
+            .putBoolean(KEY_USER_DISCONNECTED, false)
+            .putBoolean(KEY_CONNECTION_WANTED, true)
+            .apply()
+
+        retryCount.set(0)
+    }
+
+    /**
+     * Dipanggil ketika pengguna menekan Disconnect.
+     */
+    fun onUserDisconnected() {
+        userDisconnected.set(true)
+        connectionWanted.set(false)
+
+        preferences.edit()
+            .putBoolean(KEY_USER_DISCONNECTED, true)
+            .putBoolean(KEY_CONNECTION_WANTED, false)
+            .apply()
+
+        handler.removeCallbacks(reconnectRunnable)
+        retryCount.set(0)
+    }
+
+    /**
      * Dipanggil oleh callback Always-on milik WireGuard.
      */
     fun onAlwaysOnTriggered() {
         if (!isEnabled()) return
 
         userDisconnected.set(false)
+        connectionWanted.set(true)
 
         preferences.edit()
             .putBoolean(KEY_USER_DISCONNECTED, false)
+            .putBoolean(KEY_CONNECTION_WANTED, true)
             .apply()
 
         enabled.set(true)
@@ -197,25 +244,46 @@ class VpnAutoReconnectManager(
     }
 
     private fun scheduleReconnect(delayMillis: Long) {
-        if (!enabled.get() || userDisconnected.get()) return
+        if (
+            !enabled.get() ||
+            !connectionWanted.get() ||
+            userDisconnected.get()
+        ) {
+            return
+        }
 
         handler.removeCallbacks(reconnectRunnable)
-        handler.postDelayed(reconnectRunnable, delayMillis)
+        handler.postDelayed(
+            reconnectRunnable,
+            delayMillis
+        )
     }
 
     private fun attemptReconnect() {
-        if (!enabled.get() || userDisconnected.get()) return
+        if (
+            !enabled.get() ||
+            !connectionWanted.get() ||
+            userDisconnected.get()
+        ) {
+            return
+        }
 
         if (!connecting.compareAndSet(false, true)) return
 
         try {
             executor.execute {
                 try {
-                    if (!enabled.get() || userDisconnected.get()) {
+                    if (
+                        !enabled.get() ||
+                        !connectionWanted.get() ||
+                        userDisconnected.get()
+                    ) {
                         return@execute
                     }
 
-                    if (controller.currentState() == Tunnel.State.UP) {
+                    if (
+                        controller.currentState() == Tunnel.State.UP
+                    ) {
                         retryCount.set(0)
                         return@execute
                     }
@@ -230,7 +298,9 @@ class VpnAutoReconnectManager(
                     controller.loadConfig(profile.config)
                     controller.connect()
 
-                    if (controller.currentState() == Tunnel.State.UP) {
+                    if (
+                        controller.currentState() == Tunnel.State.UP
+                    ) {
                         retryCount.set(0)
                     } else {
                         scheduleNextRetry()
@@ -249,7 +319,13 @@ class VpnAutoReconnectManager(
     }
 
     private fun scheduleNextRetry() {
-        if (!enabled.get() || userDisconnected.get()) return
+        if (
+            !enabled.get() ||
+            !connectionWanted.get() ||
+            userDisconnected.get()
+        ) {
+            return
+        }
 
         val index = retryCount.getAndUpdate {
             (it + 1).coerceAtMost(RETRY_DELAYS.size - 1)
