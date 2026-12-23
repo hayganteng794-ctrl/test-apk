@@ -1,3 +1,4 @@
+
 package id.ngewed.free
 
 import android.content.Context
@@ -6,6 +7,15 @@ import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
 import java.io.ByteArrayInputStream
+
+data class WireGuardTrafficStats(
+    val receivedBytes: Long = 0L,
+    val sentBytes: Long = 0L,
+    val latestHandshakeMillis: Long = 0L
+) {
+    val totalBytes: Long
+        get() = receivedBytes + sentBytes
+}
 
 class WireGuardController(context: Context) {
 
@@ -112,6 +122,32 @@ class WireGuardController(context: Context) {
     fun currentState(): Tunnel.State {
         state = backend.getState(tunnel)
         return state
+    }
+
+    @Synchronized
+    fun getTrafficStats(): WireGuardTrafficStats {
+        if (currentState() != Tunnel.State.UP) {
+            return WireGuardTrafficStats()
+        }
+
+        val stats = backend.getStatistics(tunnel)
+
+        var latestHandshake = 0L
+
+        for (peer in stats.peers()) {
+            val peerStats = stats.peer(peer) ?: continue
+
+            if (peerStats.latestHandshakeEpochMillis > latestHandshake) {
+                latestHandshake =
+                    peerStats.latestHandshakeEpochMillis
+            }
+        }
+
+        return WireGuardTrafficStats(
+            receivedBytes = stats.totalRx().coerceAtLeast(0L),
+            sentBytes = stats.totalTx().coerceAtLeast(0L),
+            latestHandshakeMillis = latestHandshake
+        )
     }
 
     fun isConnected(): Boolean {
