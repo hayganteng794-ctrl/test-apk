@@ -1,3 +1,4 @@
+
 package id.ngewed.free
 
 import android.app.Activity
@@ -118,9 +119,8 @@ class MuseWebActivity : Activity() {
                 ): Boolean {
                     val uri = request.url
 
-                    // Tolak navigasi ke skema yang tidak aman.
-                    return !uri.scheme.equals("https", ignoreCase = true) &&
-                        !uri.scheme.equals("http", ignoreCase = true)
+                    // Hanya izinkan navigasi HTTPS.
+                    return !uri.scheme.equals("https", ignoreCase = true)
                 }
             }
 
@@ -209,16 +209,16 @@ class MuseWebActivity : Activity() {
         layout: LinearLayout,
         message: String
     ) {
-        val text = TextView(this).apply {
-            this.text = message
+        val messageView = TextView(this).apply {
+            text = message
             textSize = 16f
             setPadding(20, 30, 20, 20)
         }
 
-        layout.addView(text)
+        layout.addView(messageView)
 
         val backButton = Button(this).apply {
-            text = "Kembali"
+            this.text = "Kembali"
             setOnClickListener {
                 finish()
             }
