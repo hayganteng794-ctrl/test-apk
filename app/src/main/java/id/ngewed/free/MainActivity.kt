@@ -1,3 +1,4 @@
+
 package id.ngewed.free
 
 import android.app.Activity
@@ -24,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import coil.compose.AsyncImage
 import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
 import kotlinx.coroutines.Dispatchers
@@ -86,6 +88,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         ) { padding ->
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -143,6 +146,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun VpnScreen() {
+
         var profiles by remember {
             mutableStateOf<List<VpnProfile>>(emptyList())
         }
@@ -242,6 +246,7 @@ class MainActivity : ComponentActivity() {
             rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult()
             ) { result ->
+
                 if (result.resultCode == Activity.RESULT_OK) {
                     connectNow()
                 } else {
@@ -333,7 +338,9 @@ class MainActivity : ComponentActivity() {
         if (showNameDialog) {
             AlertDialog(
                 onDismissRequest = {
-                    showNameDialog = false
+                    if (!busy) {
+                        showNameDialog = false
+                    }
                 },
                 title = {
                     Text("Nama server VPN")
@@ -362,20 +369,34 @@ class MainActivity : ComponentActivity() {
                             }
 
                             busy = true
+                            message = "Mendeteksi negara server..."
 
                             lifecycleScope.launch {
                                 try {
-                                    val added = withContext(Dispatchers.IO) {
-                                        multiStore.addProfile(
-                                            name,
+                                    val country = withContext(Dispatchers.IO) {
+                                        VpnCountryDetector.detect(
                                             pendingConfig
                                         )
                                     }
 
-                                    refreshProfiles()
+                                    val added = withContext(Dispatchers.IO) {
+                                        multiStore.addProfile(
+                                            name,
+                                            pendingConfig,
+                                            country.code,
+                                            country.name
+                                        )
+                                    }
 
+                                    refreshProfiles()
                                     selectedId = added.id
-                                    message = "Server berhasil ditambahkan."
+
+                                    message = if (added.countryName != null) {
+                                        "Server berhasil ditambahkan: ${added.countryName}."
+                                    } else {
+                                        "Server berhasil ditambahkan. Negara belum terdeteksi."
+                                    }
+
                                     showNameDialog = false
 
                                 } catch (e: Exception) {
@@ -392,6 +413,7 @@ class MainActivity : ComponentActivity() {
                 },
                 dismissButton = {
                     TextButton(
+                        enabled = !busy,
                         onClick = {
                             showNameDialog = false
                         }
@@ -417,6 +439,7 @@ class MainActivity : ComponentActivity() {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+
             Text(
                 "MULTI VPN",
                 style = MaterialTheme.typography.headlineMedium
@@ -483,6 +506,7 @@ class MainActivity : ComponentActivity() {
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+
                         RadioButton(
                             selected = selectedId == profile.id,
                             enabled = !busy && !connected,
@@ -492,14 +516,51 @@ class MainActivity : ComponentActivity() {
                             }
                         )
 
+                        if (profile.countryCode != null) {
+                            AsyncImage(
+                                model = "https://flagcdn.com/w80/${profile.countryCode.lowercase()}.png",
+                                contentDescription = "Bendera ${profile.countryName}",
+                                modifier = Modifier.size(
+                                    width = 42.dp,
+                                    height = 28.dp
+                                )
+                            )
+                        } else {
+                            Surface(
+                                modifier = Modifier.size(
+                                    width = 42.dp,
+                                    height = 28.dp
+                                ),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = MaterialTheme.shapes.small
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("🌐")
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.width(12.dp))
+
                         Column(
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(profile.name)
+                            Text(
+                                profile.name,
+                                style = MaterialTheme.typography.titleSmall
+                            )
+
+                            Text(
+                                profile.countryName
+                                    ?: "Negara tidak diketahui",
+                                style = MaterialTheme.typography.bodySmall
+                            )
 
                             Text(
                                 "WireGuard",
-                                style = MaterialTheme.typography.bodySmall
+                                style = MaterialTheme.typography.labelSmall
                             )
                         }
 
@@ -547,6 +608,7 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+
                 Button(
                     onClick = {
                         if (!busy) {
@@ -581,6 +643,7 @@ class MainActivity : ComponentActivity() {
                                 }
 
                                 status = newState.toString()
+
                                 message = if (newState == Tunnel.State.DOWN) {
                                     "VPN berhasil diputus."
                                 } else {
