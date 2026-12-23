@@ -1,4 +1,3 @@
-
 package id.ngewed.free
 
 import android.app.Activity
