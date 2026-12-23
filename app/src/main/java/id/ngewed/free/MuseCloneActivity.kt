@@ -1,3 +1,4 @@
+
 package id.ngewed.free
 
 import android.content.Context
@@ -33,7 +34,6 @@ class MuseCloneActivity : ComponentActivity() {
 
     companion object {
         private const val PREF_ITEMS = "items"
-        private const val MAX_CLONES = 20
         private const val MAX_NAME_LENGTH = 40
         private const val MAX_URL_LENGTH = 2048
     }
@@ -59,7 +59,7 @@ class MuseCloneActivity : ComponentActivity() {
                         style = MaterialTheme.typography.headlineSmall
                     )
 
-                    Text("Kelola profil Muse AI secara terpisah.")
+                    Text("Kelola profil Muse AI tanpa batas jumlah clone.")
 
                     OutlinedTextField(
                         value = cloneName,
@@ -96,10 +96,6 @@ class MuseCloneActivity : ComponentActivity() {
                                     error = "URL wajib diisi."
                                 }
 
-                                clones.size >= MAX_CLONES -> {
-                                    error = "Maksimal $MAX_CLONES clone."
-                                }
-
                                 clones.any {
                                     it.name.equals(name, ignoreCase = true)
                                 } -> {
@@ -112,21 +108,26 @@ class MuseCloneActivity : ComponentActivity() {
                                     if (url == null) {
                                         error = "URL tidak valid. Gunakan HTTPS."
                                     } else {
-                                        clones.add(
-                                            MuseClone(
-                                                id = "muse_" +
-                                                    UUID.randomUUID()
-                                                        .toString()
-                                                        .replace("-", ""),
-                                                name = name,
-                                                url = url
-                                            )
+                                        val newClone = MuseClone(
+                                            id = "muse_" + UUID.randomUUID()
+                                                .toString()
+                                                .replace("-", ""),
+                                            name = name,
+                                            url = url
                                         )
 
-                                        saveClones()
-                                        cloneName = ""
-                                        cloneUrl = ""
-                                        error = ""
+                                        clones.add(newClone)
+
+                                        try {
+                                            saveClones()
+                                            cloneName = ""
+                                            cloneUrl = ""
+                                            error = ""
+                                        } catch (e: Exception) {
+                                            clones.remove(newClone)
+                                            error = e.message
+                                                ?: "Gagal menyimpan clone."
+                                        }
                                     }
                                 }
                             }
@@ -145,7 +146,7 @@ class MuseCloneActivity : ComponentActivity() {
 
                     HorizontalDivider()
 
-                    Text("Daftar Clone (${clones.size}/$MAX_CLONES)")
+                    Text("Daftar Clone (${clones.size})")
 
                     LazyColumn(
                         modifier = Modifier.weight(1f),
@@ -189,10 +190,20 @@ class MuseCloneActivity : ComponentActivity() {
 
                                     OutlinedButton(
                                         onClick = {
-                                            clones.removeAll {
+                                            val index = clones.indexOfFirst {
                                                 it.id == clone.id
                                             }
-                                            saveClones()
+
+                                            if (index >= 0) {
+                                                val removed = clones.removeAt(index)
+
+                                                try {
+                                                    saveClones()
+                                                } catch (e: Exception) {
+                                                    clones.add(index, removed)
+                                                    error = "Gagal menghapus clone."
+                                                }
+                                            }
                                         },
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -260,8 +271,6 @@ class MuseCloneActivity : ComponentActivity() {
             val usedNames = mutableSetOf<String>()
 
             for (i in 0 until array.length()) {
-                if (result.size >= MAX_CLONES) break
-
                 val item = array.optJSONObject(i) ?: continue
 
                 val id = item.optString("id").trim()
