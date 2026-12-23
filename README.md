@@ -12,3 +12,4 @@ Open this folder in Android Studio (JDK 17) and build `app` > `assembleDebug`, o
 - Do not hardcode or share private keys. The earlier config pasted into chat should be treated as exposed; revoke/regenerate it at the provider before reuse.
 - This is a development build. It has not been compiled or tested on a device in this environment. Check connect/disconnect, DNS, IPv4/IPv6 routing, Android 16 behavior, and lifecycle before distributing.
 - The current screen is a focused VPN integration build, not yet the complete visual/feature clone of the reference APK.
+Build retry
