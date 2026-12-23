@@ -1,3 +1,4 @@
+
 package id.ngewed.free
 
 import android.app.Activity
@@ -10,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,6 +36,7 @@ import coil.compose.AsyncImage
 import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
@@ -381,6 +385,32 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Pantau status WireGuard agar perubahan dari Android ikut terlihat.
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(1500)
+
+                if (!busy) {
+                    val latestStatus = withContext(Dispatchers.IO) {
+                        runCatching {
+                            wireGuard.currentState().toString()
+                        }.getOrDefault("DOWN")
+                    }
+
+                    if (status != latestStatus) {
+                        status = latestStatus
+
+                        if (
+                            latestStatus.equals("UP", ignoreCase = true) &&
+                            connectedAt == 0L
+                        ) {
+                            connectedAt = System.currentTimeMillis()
+                        }
+                    }
+                }
+            }
+        }
+
         if (showHistory) {
             AlertDialog(
                 onDismissRequest = {
@@ -573,6 +603,7 @@ class MainActivity : ComponentActivity() {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
@@ -700,8 +731,8 @@ class MainActivity : ComponentActivity() {
 
             LazyColumn(
                 modifier = Modifier
-                    .weight(1f)
                     .fillMaxWidth()
+                    .heightIn(max = 300.dp)
             ) {
                 items(
                     items = profiles.sortedWith(
