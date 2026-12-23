@@ -7,6 +7,7 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
+import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -26,6 +27,8 @@ class MultiVpnConfigStore(context: Context) {
         private const val PREFS_NAME = "ngewed_multi_vpn_store"
         private const val KEY_ALIAS = "ngewed_multi_vpn_key"
         private const val DATA_KEY = "encrypted_profiles"
+        private const val LEGACY_IV_KEY = "iv"
+        private const val LEGACY_DATA_KEY = "data"
         private const val MAX_PROFILES = 100
         private const val MAX_CONFIG_SIZE = 1024 * 1024
     }
@@ -35,46 +38,57 @@ class MultiVpnConfigStore(context: Context) {
 
     @Synchronized
     fun getProfiles(): List<VpnProfile> {
-        return try {
-            val encrypted = prefs.getString(DATA_KEY, null)
-                ?: return emptyList()
+        val current = prefs.getString(DATA_KEY, null)
 
-            val json = decrypt(encrypted)
-            val array = JSONArray(json)
-            val profiles = mutableListOf<VpnProfile>()
-
-            for (i in 0 until array.length()) {
-                val item = array.optJSONObject(i) ?: continue
-
-                val id = item.optString("id", "")
-                val name = item.optString("name", "")
-                val config = item.optString("config", "")
-
-                if (id.isBlank() || name.isBlank() || config.isBlank()) {
-                    continue
-                }
-
-                val countryCode = item.optString("countryCode", "")
-                    .takeIf { it.isNotBlank() }
-
-                val countryName = item.optString("countryName", "")
-                    .takeIf { it.isNotBlank() }
-
-                profiles.add(
-                    VpnProfile(
-                        id = id,
-                        name = name,
-                        config = config,
-                        countryCode = countryCode,
-                        countryName = countryName
-                    )
-                )
+        if (current != null) {
+            require(current.isNotBlank()) {
+                "Data VPN terenkripsi kosong. Data asli dipertahankan."
             }
-
-            profiles
-        } catch (_: Exception) {
-            emptyList()
+            return parseProfiles(decryptCombined(current))
         }
+
+        val legacyIv = prefs.getString(LEGACY_IV_KEY, null)
+        val legacyData = prefs.getString(LEGACY_DATA_KEY, null)
+
+        if (legacyIv == null && legacyData == null) {
+            return emptyList()
+        }
+
+        require(!legacyIv.isNullOrBlank() && !legacyData.isNullOrBlank()) {
+            "Data VPN lama tidak lengkap. Data asli dipertahankan."
+        }
+
+        val key = getExistingKey()
+            ?: throw IllegalStateException(
+                "Kunci enkripsi VPN lama tidak ditemukan. Data tidak diubah."
+            )
+
+        val iv = Base64.decode(legacyIv, Base64.NO_WRAP)
+
+        require(iv.size == 12) {
+            "IV VPN lama tidak valid. Data asli dipertahankan."
+        }
+
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            key,
+            GCMParameterSpec(128, iv)
+        )
+
+        val plain = String(
+            cipher.doFinal(
+                Base64.decode(legacyData, Base64.NO_WRAP)
+            ),
+            StandardCharsets.UTF_8
+        )
+
+        val profiles = parseProfiles(plain)
+
+        // Migrasi hanya setelah data lama berhasil dibaca.
+        saveProfilesInternal(profiles)
+
+        return profiles
     }
 
     @Synchronized
@@ -98,10 +112,9 @@ class MultiVpnConfigStore(context: Context) {
             "Konfigurasi VPN terlalu besar"
         }
 
-        com.wireguard.config.Config.parse(
-            config.byteInputStream()
-        )
+        com.wireguard.config.Config.parse(config.byteInputStream())
 
+        // Tidak akan menimpa data jika pembacaan data lama gagal.
         val profiles = getProfiles().toMutableList()
 
         require(profiles.size < MAX_PROFILES) {
@@ -117,7 +130,7 @@ class MultiVpnConfigStore(context: Context) {
         )
 
         profiles.add(profile)
-        saveProfiles(profiles)
+        saveProfilesInternal(profiles)
 
         return profile
     }
@@ -128,7 +141,7 @@ class MultiVpnConfigStore(context: Context) {
         val removed = profiles.removeAll { it.id == id }
 
         if (removed) {
-            saveProfiles(profiles)
+            saveProfilesInternal(profiles)
         }
 
         return removed
@@ -142,66 +155,126 @@ class MultiVpnConfigStore(context: Context) {
         if (index == -1) return false
 
         profiles[index] = profile
-        saveProfiles(profiles)
+        saveProfilesInternal(profiles)
 
         return true
     }
 
+    private fun parseProfiles(json: String): List<VpnProfile> {
+        val array = JSONArray(json)
+
+        require(array.length() <= MAX_PROFILES) {
+            "Jumlah profil VPN melebihi batas."
+        }
+
+        val profiles = mutableListOf<VpnProfile>()
+        val ids = mutableSetOf<String>()
+
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i)
+                ?: throw IllegalStateException(
+                    "Data profil VPN ${i + 1} tidak valid."
+                )
+
+            val id = item.optString("id", "").trim()
+            val name = item.optString("name", "").trim()
+            val config = item.optString("config", "")
+
+            require(id.isNotBlank() && name.isNotBlank() && config.isNotBlank()) {
+                "Data profil VPN ${i + 1} tidak lengkap."
+            }
+
+            require(config.toByteArray(StandardCharsets.UTF_8).size <= MAX_CONFIG_SIZE) {
+                "Konfigurasi VPN ${i + 1} terlalu besar."
+            }
+
+            require(ids.add(id)) {
+                "ID profil VPN duplikat."
+            }
+
+            profiles.add(
+                VpnProfile(
+                    id = id,
+                    name = name,
+                    config = config,
+                    countryCode = item.optString("countryCode", "")
+                        .takeIf { it.isNotBlank() },
+                    countryName = item.optString("countryName", "")
+                        .takeIf { it.isNotBlank() }
+                )
+            )
+        }
+
+        return profiles
+    }
+
     @Synchronized
-    private fun saveProfiles(profiles: List<VpnProfile>) {
+    private fun saveProfilesInternal(profiles: List<VpnProfile>) {
+        require(profiles.size <= MAX_PROFILES) {
+            "Maksimal $MAX_PROFILES profil VPN"
+        }
+
         val array = JSONArray()
 
         profiles.forEach { profile ->
-            val item = JSONObject()
-            item.put("id", profile.id)
-            item.put("name", profile.name)
-            item.put("config", profile.config)
-            item.put("countryCode", profile.countryCode ?: "")
-            item.put("countryName", profile.countryName ?: "")
-            array.put(item)
+            array.put(
+                JSONObject().apply {
+                    put("id", profile.id)
+                    put("name", profile.name)
+                    put("config", profile.config)
+                    put("countryCode", profile.countryCode ?: "")
+                    put("countryName", profile.countryName ?: "")
+                }
+            )
         }
 
-        val encrypted = encrypt(array.toString())
+        val encrypted = encryptCombined(array.toString())
 
-        check(
-            prefs.edit()
-                .putString(DATA_KEY, encrypted)
-                .commit()
-        ) {
-            "Gagal menyimpan profil VPN"
+        val saved = prefs.edit()
+            .putString(DATA_KEY, encrypted)
+            .remove(LEGACY_IV_KEY)
+            .remove(LEGACY_DATA_KEY)
+            .commit()
+
+        check(saved) {
+            "Gagal menyimpan VPN. Data lama dipertahankan."
         }
     }
 
-    private fun encrypt(value: String): String {
+    private fun encryptCombined(value: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, getSecretKey())
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
 
         val encrypted = cipher.doFinal(
             value.toByteArray(StandardCharsets.UTF_8)
         )
 
-        val combined = cipher.iv + encrypted
-
         return Base64.encodeToString(
-            combined,
+            cipher.iv + encrypted,
             Base64.NO_WRAP
         )
     }
 
-    private fun decrypt(value: String): String {
+    private fun decryptCombined(value: String): String {
         val combined = Base64.decode(value, Base64.NO_WRAP)
 
         require(combined.size > 12) {
-            "Data VPN tidak valid"
+            "Data VPN terenkripsi tidak valid."
         }
 
         val iv = combined.copyOfRange(0, 12)
         val encrypted = combined.copyOfRange(12, combined.size)
 
+        val key = getExistingKey()
+            ?: throw IllegalStateException(
+                "Kunci enkripsi VPN tidak ditemukan. Data tidak diubah."
+            )
+
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+
         cipher.init(
             Cipher.DECRYPT_MODE,
-            getSecretKey(),
+            key,
             GCMParameterSpec(128, iv)
         )
 
@@ -211,12 +284,22 @@ class MultiVpnConfigStore(context: Context) {
         )
     }
 
-    private fun getSecretKey(): SecretKey {
-        val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore")
+    private fun getExistingKey(): SecretKey? {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore")
         keyStore.load(null)
 
-        val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
-        if (existing != null) return existing
+        return keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+    }
+
+    private fun getOrCreateKey(): SecretKey {
+        getExistingKey()?.let { return it }
+
+        check(
+            prefs.getString(DATA_KEY, null) == null &&
+                prefs.getString(LEGACY_DATA_KEY, null) == null
+        ) {
+            "Data VPN terenkripsi ditemukan tetapi kuncinya tidak tersedia. Penyimpanan diblokir agar data tidak tertimpa."
+        }
 
         val generator = KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES,
@@ -229,6 +312,7 @@ class MultiVpnConfigStore(context: Context) {
                 KeyProperties.PURPOSE_ENCRYPT or
                     KeyProperties.PURPOSE_DECRYPT
             )
+                .setKeySize(256)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setRandomizedEncryptionRequired(true)
