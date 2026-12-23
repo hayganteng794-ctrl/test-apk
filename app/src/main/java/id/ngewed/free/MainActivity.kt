@@ -1,22 +1,25 @@
 
 package id.ngewed.free
 
-import android.app.Activity
 import android.content.Intent
-import android.net.VpnService
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
-import com.wireguard.android.backend.Tunnel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -24,315 +27,429 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
 
     private lateinit var wireGuard: WireGuardController
+    private lateinit var multiStore: MultiVpnConfigStore
     private lateinit var secureStore: SecureConfigStore
-
-    private var configText by mutableStateOf("")
-    private var configName by mutableStateOf("Belum ada konfigurasi")
-    private var status by mutableStateOf("Belum terhubung")
-    private var busy by mutableStateOf(false)
-
-    private val vpnPermission =
-        registerForActivityResult(
-            ActivityResultContracts.StartActivityForResult()
-        ) { result ->
-            if (result.resultCode == Activity.RESULT_OK) {
-                connectNow()
-            } else {
-                status = "Izin VPN ditolak"
-            }
-        }
-
-    private val importConfig =
-        registerForActivityResult(
-            ActivityResultContracts.OpenDocument()
-        ) { uri ->
-            if (uri != null) {
-                try {
-                    val imported = contentResolver
-                        .openInputStream(uri)
-                        ?.bufferedReader()
-                        ?.use { it.readText() }
-                        ?: error("File konfigurasi tidak dapat dibaca.")
-
-                    wireGuard.loadConfig(imported)
-
-                    configText = imported
-                    configName = uri.lastPathSegment
-                        ?.substringAfterLast('/')
-                        ?: "WireGuard.conf"
-
-                    secureStore.save(configText, configName)
-
-                    status = "Konfigurasi berhasil diimpor"
-
-                } catch (e: Exception) {
-                    status = e.message ?: "Gagal membaca konfigurasi"
-                }
-            }
-        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        wireGuard = WireGuardController(applicationContext)
-        secureStore = SecureConfigStore(applicationContext)
-
-        try {
-            secureStore.load()?.let { (savedConfig, savedName) ->
-                wireGuard.loadConfig(savedConfig)
-                configText = savedConfig
-                configName = savedName
-                status = "Konfigurasi tersimpan siap digunakan"
-            }
-        } catch (_: Exception) {
-            status = "Konfigurasi tidak dapat dibuka. Silakan impor ulang."
-        }
+        wireGuard = WireGuardController(this)
+        multiStore = MultiVpnConfigStore(this)
+        secureStore = SecureConfigStore(this)
 
         setContent {
             MaterialTheme {
-                var selectedTab by remember {
-                    mutableIntStateOf(0)
+                MainScreen()
+            }
+        }
+    }
+
+    @Composable
+    private fun MainScreen() {
+        var selectedTab by remember { mutableIntStateOf(0) }
+
+        Scaffold(
+            bottomBar = {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        icon = {
+                            Icon(
+                                Icons.Default.Apps,
+                                contentDescription = "Clone"
+                            )
+                        },
+                        label = null
+                    )
+
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        icon = {
+                            Icon(
+                                Icons.Default.Security,
+                                contentDescription = "VPN"
+                            )
+                        },
+                        label = null
+                    )
                 }
+            }
+        ) { padding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+                if (selectedTab == 0) {
+                    CloneScreen()
+                } else {
+                    VpnScreen()
+                }
+            }
+        }
+    }
 
-                Scaffold(
-                    modifier = Modifier.fillMaxSize(),
+    @Composable
+    private fun CloneScreen() {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                "NGEWED FREE",
+                style = MaterialTheme.typography.headlineMedium
+            )
 
-                    bottomBar = {
-                        NavigationBar {
+            Text(
+                "Muse AI Multi Clone",
+                style = MaterialTheme.typography.titleMedium
+            )
 
-                            NavigationBarItem(
-                                selected = selectedTab == 0,
-                                onClick = { selectedTab = 0 },
-                                icon = {
-                                    Text(
-                                        "🗂️",
-                                        style = MaterialTheme.typography.titleLarge
-                                    )
-                                },
-                                label = null
-                            )
+            Button(
+                onClick = {
+                    startActivity(
+                        Intent(
+                            this@MainActivity,
+                            MuseCloneActivity::class.java
+                        )
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.Apps, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Buka Multi Clone")
+            }
+        }
+    }
 
-                            NavigationBarItem(
-                                selected = selectedTab == 1,
-                                onClick = { selectedTab = 1 },
-                                icon = {
-                                    Text(
-                                        "🛡️",
-                                        style = MaterialTheme.typography.titleLarge
-                                    )
-                                },
-                                label = null
-                            )
-                        }
+    @Composable
+    private fun VpnScreen() {
+        var profiles by remember {
+            mutableStateOf<List<VpnProfile>>(emptyList())
+        }
+
+        var selectedId by remember { mutableStateOf<String?>(null) }
+        var status by remember { mutableStateOf("Disconnected") }
+        var busy by remember { mutableStateOf(false) }
+        var message by remember { mutableStateOf("") }
+        var showNameDialog by remember { mutableStateOf(false) }
+        var pendingConfig by remember { mutableStateOf("") }
+        var pendingName by remember { mutableStateOf("") }
+        var selectedFileName by remember { mutableStateOf("") }
+
+        fun refreshProfiles() {
+            profiles = try {
+                multiStore.getProfiles()
+            } catch (e: Exception) {
+                message = "Gagal membaca profil: ${e.message}"
+                emptyList()
+            }
+
+            if (selectedId == null ||
+                profiles.none { it.id == selectedId }
+            ) {
+                selectedId = profiles.firstOrNull()?.id
+            }
+        }
+
+        LaunchedEffect(Unit) {
+            refreshProfiles()
+
+            // Migrasi konfigurasi lama agar tidak hilang.
+            if (profiles.isEmpty()) {
+                try {
+                    val old = secureStore.load()
+                    if (old != null) {
+                        multiStore.addProfile(old.second, old.first)
+                        refreshProfiles()
                     }
-                ) { innerPadding ->
+                } catch (e: Exception) {
+                    message = "Migrasi profil lama gagal: ${e.message}"
+                }
+            }
 
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                            .verticalScroll(rememberScrollState())
-                            .padding(22.dp),
+            status = try {
+                wireGuard.currentState().toString()
+            } catch (_: Exception) {
+                "Disconnected"
+            }
+        }
 
-                        verticalArrangement =
-                            Arrangement.spacedBy(18.dp)
+        val importLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri: Uri? ->
+            if (uri != null) {
+                lifecycleScope.launch {
+                    try {
+                        val content = withContext(Dispatchers.IO) {
+                            contentResolver.openInputStream(uri)
+                                ?.bufferedReader()
+                                ?.use { it.readText() }
+                                ?: throw Exception("File tidak dapat dibaca")
+                        }
+
+                        if (!content.contains("[Interface]") ||
+                            !content.contains("[Peer]")
+                        ) {
+                            throw Exception("File bukan konfigurasi WireGuard yang valid")
+                        }
+
+                        pendingConfig = content
+                        pendingName = selectedFileName
+                        showNameDialog = true
+
+                    } catch (e: Exception) {
+                        message = e.message ?: "Gagal mengimpor konfigurasi"
+                    }
+                }
+            }
+        }
+
+        if (showNameDialog) {
+            AlertDialog(
+                onDismissRequest = { showNameDialog = false },
+                title = { Text("Nama server VPN") },
+                text = {
+                    OutlinedTextField(
+                        value = pendingName,
+                        onValueChange = { pendingName = it },
+                        label = { Text("Contoh: Proton SG") },
+                        singleLine = true
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            try {
+                                multiStore.addProfile(
+                                    pendingName,
+                                    pendingConfig
+                                )
+                                refreshProfiles()
+                                selectedId = profiles.lastOrNull()?.id
+                                    ?: selectedId
+                                message = "Server berhasil ditambahkan"
+                                showNameDialog = false
+                            } catch (e: Exception) {
+                                message = e.message ?: "Gagal menyimpan server"
+                            }
+                        }
                     ) {
+                        Text("Simpan")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showNameDialog = false }
+                    ) {
+                        Text("Batal")
+                    }
+                }
+            )
+        }
 
-                        Text(
-                            "NGEWED FREE",
-                            style = MaterialTheme.typography.headlineMedium
+        val selectedProfile = profiles.firstOrNull {
+            it.id == selectedId
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                "MULTI VPN",
+                style = MaterialTheme.typography.headlineMedium
+            )
+
+            Text("Status: $status")
+
+            Text(
+                "Server tersimpan: ${profiles.size}",
+                style = MaterialTheme.typography.bodyMedium
+            )
+
+            Button(
+                onClick = {
+                    importLauncher.launch(
+                        arrayOf(
+                            "application/octet-stream",
+                            "text/plain",
+                            "*/*"
                         )
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Import Konfigurasi VPN")
+            }
 
-                        Text(
-                            "Clone AI & VPN pribadi"
-                        )
+            Text(
+                "Daftar server",
+                style = MaterialTheme.typography.titleMedium
+            )
 
-                        HorizontalDivider()
-
-                        if (selectedTab == 0) {
-
-                            Text(
-                                "MUSE AI",
-                                style = MaterialTheme.typography.titleLarge
-                            )
-
-                            Card(
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(18.dp),
-                                    verticalArrangement =
-                                        Arrangement.spacedBy(10.dp)
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                items(profiles, key = { it.id }) { profile ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (!busy &&
+                                    !status.contains("UP", ignoreCase = true)
                                 ) {
-
-                                    Text(
-                                        "Muse AI Multi Clone",
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-
-                                    Text(
-                                        "Kelola beberapa profil Muse AI " +
-                                        "dengan sesi login terpisah."
-                                    )
-
-                                    Button(
-                                        onClick = {
-                                            startActivity(
-                                                Intent(
-                                                    this@MainActivity,
-                                                    MuseCloneActivity::class.java
-                                                )
-                                            )
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text("Buka Muse AI Multi Clone")
+                                    selectedId = profile.id
+                                    try {
+                                        wireGuard.loadConfig(profile.config)
+                                        message = "Server ${profile.name} dipilih"
+                                    } catch (e: Exception) {
+                                        message = e.message ?: "Gagal memilih server"
                                     }
+                                } else {
+                                    message = "Putuskan VPN sebelum mengganti server"
                                 }
                             }
-
-                        } else {
-
-                            Text(
-                                "MULTI VPN",
-                                style = MaterialTheme.typography.titleLarge
-                            )
-
-                            Card(
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(18.dp),
-                                    verticalArrangement =
-                                        Arrangement.spacedBy(10.dp)
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selectedId == profile.id,
+                            onClick = {
+                                if (!busy &&
+                                    !status.contains("UP", ignoreCase = true)
                                 ) {
-
-                                    Text(
-                                        configName,
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-
-                                    Text(
-                                        status,
-                                        color =
-                                            if (status.contains("Aktif"))
-                                                MaterialTheme.colorScheme.primary
-                                            else
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-
-                                    Button(
-                                        onClick = {
-                                            importConfig.launch(
-                                                arrayOf(
-                                                    "text/*",
-                                                    "application/octet-stream"
-                                                )
-                                            )
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text("Import WireGuard (.conf)")
+                                    selectedId = profile.id
+                                    try {
+                                        wireGuard.loadConfig(profile.config)
+                                        message = "Server ${profile.name} dipilih"
+                                    } catch (e: Exception) {
+                                        message = e.message ?: "Gagal memilih server"
                                     }
-
-                                    Button(
-                                        onClick = {
-                                            requestConnect()
-                                        },
-                                        enabled =
-                                            configText.isNotBlank() && !busy,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            if (busy) "Memproses..."
-                                            else "Connect"
-                                        )
-                                    }
-
-                                    OutlinedButton(
-                                        onClick = {
-                                            disconnectNow()
-                                        },
-                                        enabled = !busy,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text("Disconnect")
-                                    }
+                                } else {
+                                    message = "Putuskan VPN sebelum mengganti server"
                                 }
                             }
+                        )
 
+                        Column(
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(profile.name)
                             Text(
-                                "Informasi VPN",
-                                style = MaterialTheme.typography.titleMedium
+                                "WireGuard",
+                                style = MaterialTheme.typography.bodySmall
                             )
+                        }
 
-                            Text(
-                                "Impor konfigurasi WireGuard dari Proton VPN. " +
-                                "Pemilihan server dan negara mengikuti " +
-                                "konfigurasi yang tersedia dari penyedia VPN."
+                        IconButton(
+                            onClick = {
+                                if (status.contains("UP", ignoreCase = true)) {
+                                    message = "Putuskan VPN sebelum menghapus server"
+                                } else {
+                                    multiStore.removeProfile(profile.id)
+                                    refreshProfiles()
+                                    message = "Server dihapus"
+                                }
+                            }
+                        ) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "Hapus server"
                             )
                         }
                     }
+
+                    HorizontalDivider()
                 }
             }
-        }
-    }
 
-    private fun requestConnect() {
-        if (configText.isBlank()) {
-            status = "Impor file .conf terlebih dahulu"
-            return
-        }
+            Text(
+                selectedProfile?.let {
+                    "Server aktif dipilih: ${it.name}"
+                } ?: "Belum ada server dipilih"
+            )
 
-        val prepare = VpnService.prepare(this)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = {
+                        if (selectedProfile == null) {
+                            message = "Import dan pilih server terlebih dahulu"
+                            return@Button
+                        }
 
-        if (prepare != null) {
-            vpnPermission.launch(prepare)
-        } else {
-            connectNow()
-        }
-    }
+                        if (busy) return@Button
 
-    private fun connectNow() {
-        busy = true
-        status = "Menghubungkan..."
-
-        lifecycleScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    wireGuard.connect()
+                        busy = true
+                        lifecycleScope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    wireGuard.loadConfig(selectedProfile.config)
+                                    wireGuard.connect()
+                                }
+                                status = "Connected"
+                                message = "VPN berhasil dihubungkan"
+                            } catch (e: Exception) {
+                                message = e.message ?: "Gagal menghubungkan VPN"
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    enabled = !busy
+                ) {
+                    Text("Connect")
                 }
 
-                status =
-                    if (wireGuard.currentState() == Tunnel.State.UP)
-                        "Aktif • WireGuard tersambung"
-                    else
-                        "Status: ${wireGuard.currentState()}"
+                OutlinedButton(
+                    onClick = {
+                        if (busy) return@OutlinedButton
 
-            } catch (e: Exception) {
-                status =
-                    "Gagal: ${e.message ?: "Periksa konfigurasi dan jaringan"}"
-            } finally {
-                busy = false
+                        busy = true
+                        lifecycleScope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    wireGuard.disconnect()
+                                }
+                                status = "Disconnected"
+                                message = "VPN diputus"
+                            } catch (e: Exception) {
+                                message = e.message ?: "Gagal memutus VPN"
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    enabled = !busy
+                ) {
+                    Text("Disconnect")
+                }
             }
-        }
-    }
 
-    private fun disconnectNow() {
-        busy = true
+            if (busy) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
-        lifecycleScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    wireGuard.disconnect()
-                }
-
-                status = "Terputus"
-
-            } catch (e: Exception) {
-                status = "Gagal memutus: ${e.message}"
-            } finally {
-                busy = false
+            if (message.isNotBlank()) {
+                Text(message)
             }
         }
     }
