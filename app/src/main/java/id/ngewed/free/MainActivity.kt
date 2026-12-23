@@ -1,8 +1,10 @@
 
 package id.ngewed.free
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.net.VpnService
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -137,10 +139,10 @@ class MainActivity : ComponentActivity() {
         var status by remember { mutableStateOf("Disconnected") }
         var busy by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf("") }
+
         var showNameDialog by remember { mutableStateOf(false) }
         var pendingConfig by remember { mutableStateOf("") }
         var pendingName by remember { mutableStateOf("") }
-        var selectedFileName by remember { mutableStateOf("") }
 
         fun refreshProfiles() {
             profiles = try {
@@ -157,16 +159,97 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        fun connectNow() {
+            val profile = profiles.firstOrNull {
+                it.id == selectedId
+            }
+
+            if (profile == null) {
+                message = "Pilih server VPN terlebih dahulu"
+                return
+            }
+
+            if (busy) return
+
+            busy = true
+
+            lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        wireGuard.loadConfig(profile.config)
+                        wireGuard.connect()
+                    }
+
+                    status = wireGuard.currentState().toString()
+                    message = "VPN berhasil dihubungkan"
+                } catch (e: Exception) {
+                    message = e.message ?: "Gagal menghubungkan VPN"
+                    status = try {
+                        wireGuard.currentState().toString()
+                    } catch (_: Exception) {
+                        "Disconnected"
+                    }
+                } finally {
+                    busy = false
+                }
+            }
+        }
+
+        val vpnPermissionLauncher =
+            rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                if (result.resultCode == Activity.RESULT_OK) {
+                    connectNow()
+                } else {
+                    message = "Izin VPN belum diberikan"
+                }
+            }
+
+        val importLauncher =
+            rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument()
+            ) { uri: Uri? ->
+                if (uri != null) {
+                    lifecycleScope.launch {
+                        try {
+                            val content = withContext(Dispatchers.IO) {
+                                contentResolver.openInputStream(uri)
+                                    ?.bufferedReader()
+                                    ?.use { it.readText() }
+                                    ?: throw Exception("File tidak dapat dibaca")
+                            }
+
+                            if (!content.contains("[Interface]") ||
+                                !content.contains("[Peer]")
+                            ) {
+                                throw Exception(
+                                    "File bukan konfigurasi WireGuard yang valid"
+                                )
+                            }
+
+                            pendingConfig = content
+                            pendingName = "WireGuard ${profiles.size + 1}"
+                            showNameDialog = true
+
+                        } catch (e: Exception) {
+                            message = e.message ?: "Gagal mengimpor konfigurasi"
+                        }
+                    }
+                }
+            }
+
         LaunchedEffect(Unit) {
             refreshProfiles()
 
-            // Migrasi konfigurasi lama agar tidak hilang.
             if (profiles.isEmpty()) {
                 try {
                     val old = secureStore.load()
+
                     if (old != null) {
                         multiStore.addProfile(old.second, old.first)
                         refreshProfiles()
+                        message = "Konfigurasi lama berhasil dipindahkan"
                     }
                 } catch (e: Exception) {
                     message = "Migrasi profil lama gagal: ${e.message}"
@@ -180,45 +263,23 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val importLauncher = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.OpenDocument()
-        ) { uri: Uri? ->
-            if (uri != null) {
-                lifecycleScope.launch {
-                    try {
-                        val content = withContext(Dispatchers.IO) {
-                            contentResolver.openInputStream(uri)
-                                ?.bufferedReader()
-                                ?.use { it.readText() }
-                                ?: throw Exception("File tidak dapat dibaca")
-                        }
-
-                        if (!content.contains("[Interface]") ||
-                            !content.contains("[Peer]")
-                        ) {
-                            throw Exception("File bukan konfigurasi WireGuard yang valid")
-                        }
-
-                        pendingConfig = content
-                        pendingName = selectedFileName
-                        showNameDialog = true
-
-                    } catch (e: Exception) {
-                        message = e.message ?: "Gagal mengimpor konfigurasi"
-                    }
-                }
-            }
-        }
-
         if (showNameDialog) {
             AlertDialog(
-                onDismissRequest = { showNameDialog = false },
-                title = { Text("Nama server VPN") },
+                onDismissRequest = {
+                    showNameDialog = false
+                },
+                title = {
+                    Text("Nama server VPN")
+                },
                 text = {
                     OutlinedTextField(
                         value = pendingName,
-                        onValueChange = { pendingName = it },
-                        label = { Text("Contoh: Proton SG") },
+                        onValueChange = {
+                            pendingName = it
+                        },
+                        label = {
+                            Text("Contoh: Proton SG")
+                        },
                         singleLine = true
                     )
                 },
@@ -226,15 +287,19 @@ class MainActivity : ComponentActivity() {
                     TextButton(
                         onClick = {
                             try {
-                                multiStore.addProfile(
+                                val added = multiStore.addProfile(
                                     pendingName,
                                     pendingConfig
                                 )
+
                                 refreshProfiles()
-                                selectedId = profiles.lastOrNull()?.id
-                                    ?: selectedId
+                                selectedId = added.id
+
+                                wireGuard.loadConfig(added.config)
+
                                 message = "Server berhasil ditambahkan"
                                 showNameDialog = false
+
                             } catch (e: Exception) {
                                 message = e.message ?: "Gagal menyimpan server"
                             }
@@ -245,7 +310,9 @@ class MainActivity : ComponentActivity() {
                 },
                 dismissButton = {
                     TextButton(
-                        onClick = { showNameDialog = false }
+                        onClick = {
+                            showNameDialog = false
+                        }
                     ) {
                         Text("Batal")
                     }
@@ -256,6 +323,11 @@ class MainActivity : ComponentActivity() {
         val selectedProfile = profiles.firstOrNull {
             it.id == selectedId
         }
+
+        val connected = status.contains(
+            "UP",
+            ignoreCase = true
+        )
 
         Column(
             modifier = Modifier
@@ -270,10 +342,7 @@ class MainActivity : ComponentActivity() {
 
             Text("Status: $status")
 
-            Text(
-                "Server tersimpan: ${profiles.size}",
-                style = MaterialTheme.typography.bodyMedium
-            )
+            Text("Server tersimpan: ${profiles.size}")
 
             Button(
                 onClick = {
@@ -285,7 +354,8 @@ class MainActivity : ComponentActivity() {
                         )
                     )
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !busy
             ) {
                 Icon(Icons.Default.Add, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
@@ -302,18 +372,20 @@ class MainActivity : ComponentActivity() {
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                items(profiles, key = { it.id }) { profile ->
+                items(
+                    profiles,
+                    key = { it.id }
+                ) { profile ->
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                if (!busy &&
-                                    !status.contains("UP", ignoreCase = true)
-                                ) {
-                                    selectedId = profile.id
+                                if (!busy && !connected) {
                                     try {
                                         wireGuard.loadConfig(profile.config)
-                                        message = "Server ${profile.name} dipilih"
+                                        selectedId = profile.id
+                                        message = "${profile.name} dipilih"
                                     } catch (e: Exception) {
                                         message = e.message ?: "Gagal memilih server"
                                     }
@@ -326,14 +398,13 @@ class MainActivity : ComponentActivity() {
                     ) {
                         RadioButton(
                             selected = selectedId == profile.id,
+                            enabled = !busy && !connected,
                             onClick = {
-                                if (!busy &&
-                                    !status.contains("UP", ignoreCase = true)
-                                ) {
-                                    selectedId = profile.id
+                                if (!busy && !connected) {
                                     try {
                                         wireGuard.loadConfig(profile.config)
-                                        message = "Server ${profile.name} dipilih"
+                                        selectedId = profile.id
+                                        message = "${profile.name} dipilih"
                                     } catch (e: Exception) {
                                         message = e.message ?: "Gagal memilih server"
                                     }
@@ -354,14 +425,11 @@ class MainActivity : ComponentActivity() {
                         }
 
                         IconButton(
+                            enabled = !busy && !connected,
                             onClick = {
-                                if (status.contains("UP", ignoreCase = true)) {
-                                    message = "Putuskan VPN sebelum menghapus server"
-                                } else {
-                                    multiStore.removeProfile(profile.id)
-                                    refreshProfiles()
-                                    message = "Server dihapus"
-                                }
+                                multiStore.removeProfile(profile.id)
+                                refreshProfiles()
+                                message = "Server dihapus"
                             }
                         ) {
                             Icon(
@@ -377,7 +445,7 @@ class MainActivity : ComponentActivity() {
 
             Text(
                 selectedProfile?.let {
-                    "Server aktif dipilih: ${it.name}"
+                    "Server dipilih: ${it.name}"
                 } ?: "Belum ada server dipilih"
             )
 
@@ -387,31 +455,19 @@ class MainActivity : ComponentActivity() {
             ) {
                 Button(
                     onClick = {
-                        if (selectedProfile == null) {
-                            message = "Import dan pilih server terlebih dahulu"
-                            return@Button
-                        }
-
                         if (busy) return@Button
 
-                        busy = true
-                        lifecycleScope.launch {
-                            try {
-                                withContext(Dispatchers.IO) {
-                                    wireGuard.loadConfig(selectedProfile.config)
-                                    wireGuard.connect()
-                                }
-                                status = "Connected"
-                                message = "VPN berhasil dihubungkan"
-                            } catch (e: Exception) {
-                                message = e.message ?: "Gagal menghubungkan VPN"
-                            } finally {
-                                busy = false
-                            }
+                        val permissionIntent =
+                            VpnService.prepare(this@MainActivity)
+
+                        if (permissionIntent != null) {
+                            vpnPermissionLauncher.launch(permissionIntent)
+                        } else {
+                            connectNow()
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    enabled = !busy
+                    enabled = !busy && !connected
                 ) {
                     Text("Connect")
                 }
@@ -421,13 +477,16 @@ class MainActivity : ComponentActivity() {
                         if (busy) return@OutlinedButton
 
                         busy = true
+
                         lifecycleScope.launch {
                             try {
                                 withContext(Dispatchers.IO) {
                                     wireGuard.disconnect()
                                 }
-                                status = "Disconnected"
-                                message = "VPN diputus"
+
+                                status = "DOWN"
+                                message = "VPN berhasil diputus"
+
                             } catch (e: Exception) {
                                 message = e.message ?: "Gagal memutus VPN"
                             } finally {
@@ -436,7 +495,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    enabled = !busy
+                    enabled = !busy && connected
                 ) {
                     Text("Disconnect")
                 }
