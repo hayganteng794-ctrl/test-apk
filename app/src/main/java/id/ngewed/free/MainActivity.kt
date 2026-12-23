@@ -290,6 +290,10 @@ class MainActivity : ComponentActivity() {
                     if (newState == Tunnel.State.UP) {
                         connectedAt = System.currentTimeMillis()
                         vpnManager.saveSelectedProfile(profile.id)
+
+                        // Tandai bahwa koneksi berhasil dibuat.
+                        autoReconnectManager.onConnectionEstablished()
+
                         message = "VPN berhasil dihubungkan."
                     } else {
                         message = "VPN belum berhasil terhubung."
@@ -673,10 +677,6 @@ class MainActivity : ComponentActivity() {
                     Switch(
                         checked = autoReconnect,
                         onCheckedChange = { enabled ->
-                            if (enabled) {
-                                autoReconnectManager.onUserRequestedConnect()
-                            }
-
                             val saved =
                                 autoReconnectManager.setEnabled(enabled)
 
